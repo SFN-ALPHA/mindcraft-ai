@@ -1,7 +1,7 @@
 // Runs the in-world tests against a live Minecraft world. No model or API key is needed.
 // Open a world to LAN with cheats on, at the host and port in settings.js, then run:
 //
-//   node tests/agent/run.js [--filter text] [--only skills|agent] [--at x,z] [--y 200] [--port 55916] [--mindserver 8099]
+//   node tests/agent/run.js [--filter text] [--only skills|agent] [--at x,z] [--y 200] [--port 55916] [--version 26.1] [--mindserver 8099]
 //
 // A bot named skill_tester builds a platform in the air, by default above where it joins, and removes it afterwards.
 // The skill tests call skills on that bot directly. The agent tests then start a real agent process, with a scripted
@@ -14,14 +14,17 @@ import { startAgent } from './harness.js';
 import { tests as skill_tests } from './skills.tests.js';
 import { tests as sandbox_tests } from './sandbox.tests.js';
 import { tests as agent_tests } from './agent.tests.js';
+import { tests as template_tests } from './templates.tests.js'; // fork: structure templates
 
 const argv = yargs(hideBin(process.argv))
+    .version(false) // fork: yargs keeps --version for the program's own, which would hide the option below
     .option('filter', { type: 'string', describe: 'Only run tests whose name contains this text' })
     .option('only', { type: 'string', choices: ['skills', 'agent'], describe: 'Only run the skill tests or the agent tests' })
     .option('at', { type: 'string', describe: 'Build the test platform above x,z instead of above where the bot joins' })
     .option('y', { type: 'number', describe: 'Height of the test platform, 200 by default' })
     .option('host', { type: 'string', describe: 'Overrides the host in settings.js' })
     .option('port', { type: 'number', describe: 'Overrides the port in settings.js' })
+    .option('version', { type: 'string', describe: 'Overrides minecraft_version in settings.js, for a server behind a protocol proxy' }) // fork
     .option('mindserver', { type: 'number', default: 8099, describe: 'Port for the test MindServer' })
     .option('logs', { type: 'boolean', default: false, describe: 'Print the agent process output of failed tests in full' })
     .parse();
@@ -33,7 +36,7 @@ const HOME = [2, 0, 2];
 const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
     (!argv.filter || test.name.toLowerCase().includes(argv.filter.toLowerCase())));
-const selected_skill_tests = select([...skill_tests, ...sandbox_tests], 'skills');
+const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests], 'skills'); // fork: template_tests
 const selected_agent_tests = select(agent_tests, 'agent');
 const failures = [];
 let passed = 0;
@@ -84,7 +87,7 @@ async function runAgentTests(world) {
     });
 
     await world.reset();
-    const session = await startAgent({ rules, port: argv.mindserver, host: argv.host, mc_port: argv.port });
+    const session = await startAgent({ rules, port: argv.mindserver, host: argv.host, mc_port: argv.port, version: argv.version }); // fork: version
     const agent = session.agent;
     console.log(`\nAgent ${agent.name}, driven by the mock model. Its output is logged to ${session.log_path}`);
 
@@ -129,7 +132,7 @@ async function runAgentTests(world) {
                 await world.teleport(SITE_SIZE - 2, 0, SITE_SIZE - 2);
                 await resetAgent(test.gamemode ?? 'creative', test.modes ?? []);
                 for (let i = 0; i < (test.extras ?? 0); i++)
-                    extra_sessions.push(await startAgent({ name: `test_agent_${i + 2}`, port: argv.mindserver + 1 + i, host: argv.host, mc_port: argv.port }));
+                    extra_sessions.push(await startAgent({ name: `test_agent_${i + 2}`, port: argv.mindserver + 1 + i, host: argv.host, mc_port: argv.port, version: argv.version })); // fork: version
                 const extras = extra_sessions.map(extra => Object.assign(extra.agent, { readLog: extra.readLog }));
                 agent.tag = test.tag;
                 await test.run({ ...world, agent, extras, readLog: () => session.readLog().substring(log_start) });

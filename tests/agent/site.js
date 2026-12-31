@@ -29,12 +29,13 @@ export async function waitFor(check, timeout = 3000, description = 'condition') 
 
 /**
  * Joins the world and returns a bot set up the way skills expect, with modes that can be switched by tests.
- * @param {object} options - host, port and name override settings.js.
+ * @param {object} options - host, port, version and name override settings.js.
  */
 export async function connect(options = {}) {
     const host = options.host ?? settings.host;
     const port = options.port ?? settings.port;
-    setSettings({ ...settings, host, port });
+    const minecraft_version = options.version ?? settings.minecraft_version; // fork: --version
+    setSettings({ ...settings, host, port, minecraft_version });
     const bot = initBot(options.name ?? 'skill_tester');
     watchAggro(bot);
     installReflexes(bot);

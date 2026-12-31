@@ -380,6 +380,9 @@ export const tests = [
             await gamemode('survival');
             assert.equal(await skills.goToPosition(bot, a.x + 1, a.y + 1, a.z + 1, 0), false, bot.output);
             assert.equal(bot.pathfinder.goal, null, 'the pathfinder still has a goal');
+            // fork: the skill can give up in the middle of a sprint-jump, and the bot then lands and slides to a
+            // stop about half a second later. That was counted as walking on, about one run in three. Let it land first
+            await waitFor(() => bot.entity.onGround, 3000, 'the bot to land');
             await sleep(500);
             const stopped_at = bot.entity.position.clone();
             await sleep(1500);

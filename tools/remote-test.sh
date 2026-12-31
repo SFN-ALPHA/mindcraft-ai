@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs this checkout's tests in the Jarvis container, where Node 22 and the dependencies are installed.
+# The workstation only edits code; nothing is installed here.
+#
+#   tools/remote-test.sh                 unit tests (npm test)
+#   tools/remote-test.sh lint FILE...    eslint on the given files
+#   tools/remote-test.sh lint-fork       eslint on the files the fork added (tools/fork-files.sh)
+#   tools/remote-test.sh agent [args]    in-world tests on Paper 26.1.2, direct (tests/agent/run.js args pass through)
+#   tools/remote-test.sh bridge [args]   in-world tests on Paper 26.4 through ViaProxy
+#   tools/remote-test.sh run CMD...      any command in the synced copy
+#
+# Each checkout gets its own copy in the container, named after its folder, so worktrees do not collide.
+# The in-world modes use one bot name and one platform: run only one in-world test at a time.
+set -euo pipefail
+
+# Where the container is. Kept out of the repository: set JARVIS_HOST (user@address) and, if needed, JARVIS_KEY,
+# in the environment or in ~/.config/jarvis/host.env, which is read if it exists.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/jarvis/host.env"
+# shellcheck source=/dev/null
+[ -f "$config" ] && . "$config"
+HOST="${JARVIS_HOST:?set JARVIS_HOST to user@address of the container, in the environment or in $config}"
+KEY="${JARVIS_KEY:-$HOME/.ssh/id_ed25519}"
+SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o ServerAliveInterval=30)
+
+root="$(git rev-parse --show-toplevel)"
+name="$(basename "$root" | tr -c 'A-Za-z0-9_.\n-' '_')"
+dest="/opt/mindcraft-dev/checkouts/$name"
+mode="${1:-unit}"; [ $# -gt 0 ] && shift
+
+# the list needs git, which the synced copy does not have, so it is made here
+if [ "$mode" = lint-fork ]; then
+    list="$("$root/tools/fork-files.sh")"
+    if [ -z "$list" ]; then
+        echo "no files added by the fork: nothing to lint"
+        exit 0
+    fi
+    mapfile -t files <<<"$list"
+    mode=lint
+    set -- "${files[@]}"
+fi
+
+"${SSH[@]}" "$HOST" "mkdir -p '$dest'"
+rsync -az --delete -e "${SSH[*]}" \
+    --exclude .git --exclude node_modules --exclude 'bots/*/' --exclude sessions/ \
+    "$root/" "$HOST:$dest/"
+
+# dependencies are installed once per lockfile and reused
+setup="cd '$dest' && { [ -d node_modules ] && cmp -s package-lock.json node_modules/.lock-used || { npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cp package-lock.json node_modules/.lock-used; }; }"
+
+quote() { printf '%q ' "$@"; }
+case "$mode" in
+    unit)   cmd="npm test" ;;
+    lint)   cmd="npx eslint $(quote "$@")" ;;
+    agent)  cmd="node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
+    # behind the bridge the bot must be told its version: auto-detect sees the server's 26.4, which it has no data for.
+    bridge) cmd="node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
+    run)    cmd="$(quote "$@")" ;;
+    *)      echo "unknown mode: $mode" >&2; exit 2 ;;
+esac
+"${SSH[@]}" "$HOST" "$setup && $cmd"

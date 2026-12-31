@@ -69,7 +69,7 @@ export class TestAgent {
 
 /**
  * Starts main.js with one mock-model agent and waits for it to join the world.
- * @param {object} options - name, rules for the mock model, port of the MindServer, and host/mc_port of the world.
+ * @param {object} options - name, rules for the mock model, port of the MindServer, and host/mc_port/version of the world.
  * @returns {object} agent, a path to the log of everything the processes print, and stop().
  */
 export async function startAgent(options) {
@@ -108,6 +108,7 @@ export async function startAgent(options) {
     };
     if (options.host) settings.host = options.host;
     if (options.mc_port) settings.port = options.mc_port;
+    if (options.version) settings.minecraft_version = options.version; // fork: --version
 
     const log_fd = openSync(log_path, 'w');
     const main = spawn(process.execPath, ['main.js'], {
