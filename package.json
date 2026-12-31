@@ -17,7 +17,7 @@
         "groq-sdk": "^0.15.0",
         "minecraft-data": "^3.97.0",
         "minecraft-assets": "^1.16.0",
-        "mineflayer": "^4.39.0",
+        "mineflayer": "4.39.0",
         "mineflayer-armor-manager": "^2.0.1",
         "mineflayer-auto-eat": "^3.3.6",
         "mineflayer-collectblock": "^1.4.1",
@@ -40,7 +40,7 @@
       "gl": "^8.1.6"
     },
     "scripts": {
-        "postinstall": "patch-package",
+        "postinstall": "patch-package --error-on-fail",
         "start": "node main.js",
         "test": "node --test \"tests/unit/*.test.js\"",
         "test:agent": "node tests/agent/run.js",
