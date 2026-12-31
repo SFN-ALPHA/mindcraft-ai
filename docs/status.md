@@ -23,13 +23,12 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 ## Next
 
 1. **Wire the memory store into the bot** (roadmap step 2c): archive conversation turns, save `memory.json` atomically, recall into the prompt each turn, and the `!remember`, `!recall`, `!forget` and `!pin` commands. The bot must be given a world name from its first run; see "More than one world" in [design/memory.md](design/memory.md).
-2. **Embeddings** (step 2b), once the owner supplies the embedding endpoint.
+2. **Embeddings** (step 2b). The owner's cluster serves bge-m3; the container has the key and a firewall rule for it, and a call from the bot's user works. The code that uses it is not written. See "Embeddings" in [design/memory.md](design/memory.md).
 3. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests.
 
 ## Waiting on the owner
 
 - The one-time Microsoft sign-in for the bot's account in ViaProxy. The steps are in [deploy/README.md](../deploy/README.md). After it: point ViaProxy at the real server, deploy, and check that chat is signed.
-- The embedding endpoint: URL, model name, and whether it needs a key.
 - Confirm the multi-world proposal in [design/memory.md](design/memory.md).
 - Guest limits. Proposed: a guest can ask for chores, items and information, but cannot change zones, rules, places, access or memory, and cannot trigger generated code.
 - Default guest duration. Proposed: 60 minutes, capped at 24 hours.

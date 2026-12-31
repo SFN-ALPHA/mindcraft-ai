@@ -57,6 +57,7 @@ It enables `viaproxy` and `jarvis` when it first installs them, and not again. I
 Then, in the container, edit the config with `sudoedit` or `sudo nano`:
 
 - `/etc/viaproxy/viaproxy.yml`: set `backend.address` (`MC_HOST:MC_PORT`) to the server. Leave `bind-address` alone.
+- `/etc/mindcraft/keys.json`: `{"EMBEDDING_API_KEY": "..."}` if the embedding endpoint needs a key. Readable by the bot's user only; never commit a real one.
 - `/etc/mindcraft/jarvis.json`: set `MODEL_HOST`, as an IP address. The `name` must be the account's Java name, exactly.
 - `/etc/mindcraft/jarvis.env`: the settings. Keep `minecraft_version` at `26.1`.
 - `/etc/mindcraft/keys.json`: `{}` is enough for the local model.
@@ -85,7 +86,7 @@ reaching the LAN. The installer does not load them. In the container, after `ins
 ```sh
 sudo mkdir -p /etc/nftables.d
 sudo cp ~/jarvis-deploy/nftables/jarvis-egress.nft.example /etc/nftables.d/jarvis-egress.nft
-sudoedit /etc/nftables.d/jarvis-egress.nft      # MODEL_HOST, MC_HOST, MC_PORT
+sudoedit /etc/nftables.d/jarvis-egress.nft      # MODEL_HOST, EMBED_HOST, MC_HOST, MC_PORT
 echo 'include "/etc/nftables.d/*.nft"' | sudo tee -a /etc/nftables.conf
 sudo nft -c -f /etc/nftables.conf               # must print nothing
 sudo systemctl reload nftables
