@@ -1,0 +1,33 @@
+# What Jarvis's two users may send. Nobody else is affected. The bot can run model-written code; this keeps such
+# code from relaying the ViaProxy port to anyone outside, and from reaching the LAN or the internet.
+#
+# An example, loaded by hand (README.md). Replace MODEL_HOST, MC_HOST and MC_PORT. Use IP addresses: a name is
+# looked up once, when the rules load, and if that fails at boot no rule loads, the input filter included.
+table inet jarvis_egress
+delete table inet jarvis_egress
+
+table inet jarvis_egress {
+    chain output {
+        type filter hook output priority filter; policy accept;
+        meta skuid "mindcraft" jump from_bot
+        meta skuid "viaproxy" jump from_viaproxy
+    }
+
+    chain from_bot {
+        # a mail server on loopback would carry a message out
+        tcp dport 25 counter drop
+        oif "lo" accept
+        ip daddr MODEL_HOST tcp dport 8080 accept
+        counter drop
+    }
+
+    chain from_viaproxy {
+        oif "lo" accept
+        ip daddr MC_HOST tcp dport MC_PORT accept
+        udp dport 53 accept
+        tcp dport 53 accept
+        # Microsoft and Mojang: sign-in and session checks
+        tcp dport 443 accept
+        counter drop
+    }
+}

@@ -1,0 +1,23 @@
+# A throwaway Paper server for the tests: mc-test@t261 (port 55916) and mc-test@t264 (port 55926).
+# Both listen on localhost in offline mode; their server.properties say so. Not enabled at boot.
+[Unit]
+Description=Minecraft test server %i
+ConditionPathExists=/opt/mindcraft-dev/servers/%i/server.jar
+
+[Service]
+User=mctest
+Group=mctest
+WorkingDirectory=/opt/mindcraft-dev/servers/%i
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms1G -Xmx2G -jar server.jar --nogui
+Restart=on-failure
+RestartSec=10
+SuccessExitStatus=143
+# mctest has no sudo and can write its own folder only (deploy, which has sudo, does not run this)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/mindcraft-dev/servers/%i
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

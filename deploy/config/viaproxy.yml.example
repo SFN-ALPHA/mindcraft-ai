@@ -1,0 +1,52 @@
+# ViaProxy 3.5.1 configuration for Jarvis. Installed as /etc/viaproxy/viaproxy.yml.
+# Set backend.address to the Minecraft server. Every key is listed, because ViaProxy
+# fills a missing key with its own default, and the default bind-address is the whole network.
+
+frontend:
+  # Never change this. Anyone who can reach this port joins the server as the bot.
+  # viaproxy.service refuses to start unless this line reads 127.0.0.1:25568.
+  bind-address: 127.0.0.1:25568
+  online-mode: false
+  haproxy: false
+  compression-threshold: 256
+  suppress-packet-errors: false
+  motd:
+    description: ''
+    favicon-path: ''
+  resource-pack-url: ''
+  wildcard-domain-handling: NONE
+  log-client-status-requests: false
+
+proxy:
+  # The first account added in the ViaProxy console.
+  minecraft-account-index: 0
+  bungeecord-player-info-passthrough: false
+  allow-legacy-client-passthrough: false
+  # The server has enforce-secure-profile=true, so chat must be signed.
+  chat-signing: true
+  rewrite-handshake-packet: true
+  rewrite-transfer-packets: true
+  fake-accept-resource-packs: false
+  simple-voice-chat-support: false
+  fix-fabric-particle-api: true
+  skip-config-state-packet-queue: false
+  log-ips: true
+
+backend:
+  # Replace with the server, for example name-or-ip:25565.
+  address: MC_HOST:MC_PORT
+  # Auto-detect asks the server. To pin it, quote the number: '26.4'.
+  version: Auto Detect (1.7+ servers)
+  connect-timeout: 8000
+  # ACCOUNT signs in to the server with the Microsoft account above.
+  auth-method: ACCOUNT
+  betacraft-auth: false
+  allow-beta-pinging: false
+  haproxy: false
+  proxy-url: ''
+
+advanced:
+  ignore-protocol-translation-errors: false
+
+# Do not change.
+config-version: 2

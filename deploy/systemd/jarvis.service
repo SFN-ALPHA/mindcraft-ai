@@ -1,0 +1,61 @@
+# Jarvis, the Minecraft bot. It joins the server through viaproxy.service.
+[Unit]
+Description=Jarvis Minecraft bot
+Wants=viaproxy.service network-online.target
+After=viaproxy.service network-online.target
+# a restart of ViaProxy restarts the bot: an agent that fails within seconds of a start is not tried again
+PartOf=viaproxy.service
+# nothing to run until the first deploy
+ConditionPathExists=/opt/mindcraft/current/main.js
+
+[Service]
+User=mindcraft
+Group=mindcraft
+WorkingDirectory=/opt/mindcraft/current
+EnvironmentFile=/etc/mindcraft/jarvis.env
+# main.js runs on its defaults when it cannot read SETTINGS_JSON
+ExecStartPre=/usr/local/bin/node /usr/local/lib/mindcraft/check-settings.cjs
+ExecStartPre=/usr/bin/bash -c '! grep -q MODEL_HOST /etc/mindcraft/jarvis.json || { echo "set MODEL_HOST in /etc/mindcraft/jarvis.json" >&2; exit 1; }'
+ExecStartPre=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh listen
+ExecStart=/usr/local/bin/node main.js --profiles /etc/mindcraft/jarvis.json
+TimeoutStartSec=180
+Restart=always
+RestartSec=10
+UMask=0027
+MemoryMax=3G
+TasksMax=512
+CPUQuota=300%
+
+# Hardening. Each was tried in the container; README.md lists what does not work there.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mindcraft
+# The bot can run model-written code. ViaProxy, which holds the Microsoft token, is another user. These are a
+# second wall: its folders are hidden, the bot has a user namespace of its own, and the system bus is out of
+# reach, so nothing in here can ask systemd or logind to do something for it.
+InaccessiblePaths=-/var/lib/viaproxy -/etc/viaproxy -/run/dbus
+PrivateUsers=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

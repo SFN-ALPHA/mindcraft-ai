@@ -1,0 +1,269 @@
+# Running Jarvis in the container
+
+Two systemd services run in the container. No Docker.
+
+- `viaproxy.service` is ViaProxy on `127.0.0.1:25568`. It signs in to the Minecraft server with the bot's Microsoft account.
+- `jarvis.service` is the bot. It joins ViaProxy as an offline 26.1 client.
+
+## Where things are
+
+| Path | What | Who can write | Who can read |
+|---|---|---|---|
+| `/opt/mindcraft/repo.git` | bare repo that `deploy.sh` pushes to | `deploy` | all |
+| `/opt/mindcraft/releases/<sha>/` | one tree per deploy, with its own `node_modules` | `deploy` | all |
+| `/opt/mindcraft/current` | link to the live release | `deploy` | all |
+| `/var/lib/mindcraft/bots/` | memory, histories, code, logs, chat log | `mindcraft` | `mindcraft` |
+| `/var/lib/mindcraft/sessions/` | saved sessions | `mindcraft` | `mindcraft` |
+| `/var/lib/viaproxy/` | ViaProxy's folder. `saves.json` holds the Microsoft token | `viaproxy` | `viaproxy` |
+| `/etc/mindcraft/` | the bot's config | root | `mindcraft` |
+| `/etc/viaproxy/viaproxy.yml` | ViaProxy's config | root | `viaproxy` |
+| `/opt/viaproxy/ViaProxy.jar` | ViaProxy 3.5.1, checked by sha256 | root | all |
+
+The bot runs as `mindcraft` and ViaProxy as `viaproxy`. Neither can log in. The bot cannot change its own code.
+
+In each release, `bots` and `sessions` are links into `/var/lib/mindcraft`, and `keys.json` is a link into `/etc/mindcraft`.
+The tracked files of `bots/` are kept in `bots.tracked/`. The state folder links to them, so they follow `current`.
+
+## Before you install
+
+The container needs:
+
+- Node 22 in `/usr/local/bin`.
+- OpenJDK 25.
+- The libraries that build the native modules: `build-essential`, `python3`, `pkg-config`, `libcairo2-dev`,
+  `libpango1.0-dev`, `libjpeg-dev`, `libgif-dev`, `librsvg2-dev`, `libgl1-mesa-dev`, `libgles2-mesa-dev`,
+  `libosmesa6-dev`, `libxi-dev`, `libxinerama-dev`, `libxrandr-dev`.
+- `git`, `curl`, `rsync`, `logrotate`, `iproute2` and `nftables`.
+- The `deploy` user, with sudo, reached by SSH key.
+- A firewall: a loaded nftables input chain with policy drop. `install.sh` checks for it.
+  `--skip-firewall-check` installs without it.
+
+## First install
+
+On the workstation, in the repo. Put the container's address in `H`.
+
+```sh
+H=deploy@CONTAINER
+K=~/.ssh/your_key
+rsync -a --delete -e "ssh -i $K" deploy/ "$H:jarvis-deploy/"
+ssh -i "$K" "$H" 'sudo bash ~/jarvis-deploy/install.sh'
+```
+
+The installer runs from the admin's home, not from `/tmp`, where another user could put a file in its way.
+
+`install.sh` can be run again. It updates the units and never overwrites a config file.
+It enables `viaproxy` and `jarvis` when it first installs them, and not again. It starts nothing.
+
+Then, in the container, edit the config with `sudoedit` or `sudo nano`:
+
+- `/etc/viaproxy/viaproxy.yml`: set `backend.address` (`MC_HOST:MC_PORT`) to the server. Leave `bind-address` alone.
+- `/etc/mindcraft/jarvis.json`: set `MODEL_HOST`, as an IP address. The `name` must be the account's Java name, exactly.
+- `/etc/mindcraft/jarvis.env`: the settings. Keep `minecraft_version` at `26.1`.
+- `/etc/mindcraft/keys.json`: `{}` is enough for the local model.
+
+`jarvis.service` does not start when `jarvis.env` is not valid JSON, or when `host`, `port`, `load_memory`,
+`minecraft_version` or `only_chat_with` is wrong. The app would otherwise run on its defaults and write over
+the bot's memory. `journalctl -u jarvis` names the fault.
+
+Then sign in (below), whitelist the account, load the egress rules (below), and deploy from the workstation:
+
+```sh
+deploy/deploy.sh base
+```
+
+## Egress rules
+
+`nftables/jarvis-egress.nft.example` limits what the two users may send:
+
+- `mindcraft`: loopback (not port 25) and the model host on TCP 8080.
+- `viaproxy`: loopback, the Minecraft server, DNS, and TCP 443 for Microsoft and Mojang.
+- Everyone else is not affected.
+
+The bot can run model-written code. These rules keep such code from relaying the ViaProxy port outward, and from
+reaching the LAN. The installer does not load them. In the container, after `install.sh` (the users must exist):
+
+```sh
+sudo mkdir -p /etc/nftables.d
+sudo cp ~/jarvis-deploy/nftables/jarvis-egress.nft.example /etc/nftables.d/jarvis-egress.nft
+sudoedit /etc/nftables.d/jarvis-egress.nft      # MODEL_HOST, MC_HOST, MC_PORT
+echo 'include "/etc/nftables.d/*.nft"' | sudo tee -a /etc/nftables.conf
+sudo nft -c -f /etc/nftables.conf               # must print nothing
+sudo systemctl reload nftables
+```
+
+Run the check before every reload. The file loads whole or not at all: one bad line, a missing user or a name
+that cannot be looked up leaves the container with no firewall after a restart. So use IP addresses.
+
+The bot may not ask DNS. If `jarvis.json` or `jarvis.env` uses a host name, add a rule for it.
+
+## Microsoft sign-in
+
+Once, and again if the sign-in expires. It is done by hand, because a service has no console.
+Edit `viaproxy.yml` first.
+
+In the container:
+
+```sh
+sudo systemctl stop viaproxy     # this stops jarvis too
+sudo -u viaproxy -H sh -c 'umask 077
+  cd /var/lib/viaproxy &&
+  bash /usr/local/lib/mindcraft/viaproxy-guard.sh config /etc/viaproxy/viaproxy.yml &&
+  cp /etc/viaproxy/viaproxy.yml viaproxy.yml &&
+  exec /usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx768M -jar /opt/viaproxy/ViaProxy.jar config viaproxy.yml'
+```
+
+Wait for `Binding proxy server to 127.0.0.1:25568`. Then type, one at a time:
+
+```
+account list
+account add microsoft
+```
+
+ViaProxy prints a web address and a code. Open the address in any browser and sign in with the **bot's** account.
+Then check it and stop:
+
+```
+account list
+stop
+```
+
+The account must be number 0, which `viaproxy.yml` selects. If another account is number 0, run `account remove 0`.
+
+```sh
+sudo systemctl start viaproxy jarvis
+```
+
+Never copy, print or commit `saves.json`.
+
+## Whitelist
+
+The server has its whitelist on. An operator must add the bot's account:
+
+```
+whitelist add BOT_ACCOUNT_NAME
+```
+
+The server also requires signed chat. ViaProxy signs it (`chat-signing: true`).
+
+## Deploy
+
+On the workstation:
+
+```sh
+deploy/deploy.sh <git-ref>
+```
+
+It pushes the ref to the container, builds `releases/<sha>` with `npm ci`, switches `current`, restarts the bot and watches it for 60 seconds.
+It ends in one of three ways:
+
+| Exit | Message | Meaning |
+|---|---|---|
+| 0 | `jarvis is in the game` | an agent spawned |
+| 3 | `running but NOT in the game` | nothing crashed, but no agent spawned |
+| 1 | `jarvis did not stay up` | the service or the agent exited. Before the Microsoft sign-in this is expected |
+
+Old releases are removed only after an exit 0. It keeps the newest 3 that were not rolled back from, the live one,
+and the one that was live before this deploy. Releases that were rolled back from are removed.
+It refuses a working tree that is not clean. `--force` skips that check. It still deploys the ref, not the tree.
+
+`JARVIS_HOST` (required, `user@address`) and `JARVIS_KEY` say where the container is and which key to use. Set them in the environment or in `~/.config/jarvis/host.env`; they are deliberately not in the repository.
+
+A deploy does not update the units, the guard script or ViaProxy. For those, run the first-install commands again, then restart.
+
+## Rollback
+
+```sh
+deploy/rollback.sh --list    # the releases, newest deploy first
+deploy/rollback.sh           # go back to the one deployed before the current one
+```
+
+A rollback changes the code only. It does not change memory or config.
+The release you left is marked. A later rollback skips it, until you deploy it again.
+
+## Logs and status
+
+```sh
+systemctl status jarvis viaproxy
+journalctl -u jarvis -f
+journalctl -u viaproxy -f
+```
+
+The bot's own logs are also in `/var/lib/mindcraft/bots/`.
+
+`output.log` is rotated weekly and 8 are kept (`/etc/logrotate.d/jarvis`).
+
+ViaProxy gives up after 5 starts in 5 minutes. Fix the cause, then `sudo systemctl reset-failed viaproxy` and start it.
+
+**"Active" does not mean in the game.** If the bot fails within 10 seconds of a start, the app does not try again, and the service stays up.
+The log says `will not be restarted`. This happens when the server is down or refuses the account.
+Fix the cause, then run `sudo systemctl restart jarvis`.
+
+## Web UI
+
+It listens inside the container only, on port 8080, and has **no login**. Do not expose it.
+Use an SSH tunnel:
+
+```sh
+ssh -i ~/.ssh/your_key -L 8080:localhost:8080 deploy@CONTAINER
+```
+
+Then open `http://127.0.0.1:8080` on the workstation.
+
+Write `localhost` in the middle of that command. In this container it means `::1`, so a tunnel to `127.0.0.1:8080` finds nothing.
+
+**Close the tunnel when you are done.** While it is up, any web page open in the workstation's browser can connect
+to the UI and control the bot.
+
+## Test servers
+
+`mc-test@t261` (port 55916), `mc-test@t264` (port 55926) and `viaproxy-test` (port 55936, to `t264`) are installed and not enabled.
+They run as `mctest`, which has no sudo and can write only the server's own folder.
+`install.sh` creates `mctest` when `/opt/mindcraft-dev/servers` exists.
+
+They replace the transient units, which run as `deploy`. Once, in the container:
+
+```sh
+sudo systemctl stop mc-t261 mc-t264 viaproxy-test
+cd /opt/mindcraft-dev/servers && sudo chown -R mctest:mctest t261 t264 viaproxy
+sudo systemctl daemon-reload
+sudo systemctl start mc-test@t261 mc-test@t264 viaproxy-test
+```
+
+To change a file in one of those folders afterwards, use `sudo`.
+
+## Backup and restore
+
+The whole container is backed up daily. That covers memory, config and the Microsoft token.
+So treat the backups as secret.
+
+To restore single files: copy them back keeping their owners (`cp -a`, `rsync -a`), then run `install.sh` again,
+which sets the folders right. Never `chown -R` under `/var/lib/mindcraft`: the top folder and `bots/` are root's
+on purpose.
+
+## Security notes
+
+**ViaProxy must stay on loopback.** Anyone who reaches its port joins the server as the bot.
+ViaProxy replaces a config value it cannot read with its default, and its default bind address is every network.
+So `viaproxy-guard.sh` checks the structure of the config before the start, and checks the open port after it.
+
+**ViaProxy rewrites its config file** and fails if it cannot. The unit gives it a copy in its own folder.
+Edit `/etc/viaproxy/viaproxy.yml`, not the copy.
+
+**The token belongs to another user.** The bot can run model-written code. ViaProxy runs as `viaproxy`, so the
+bot cannot read its files or signal it. As a second wall, `jarvis.service` hides ViaProxy's folders and has its own
+user namespace (`PrivateUsers`). It also hides `/run/dbus`, so nothing in it can ask systemd or logind for anything.
+The bot can still connect to ViaProxy's port. That is how it plays.
+
+**Package scripts run as `deploy`.** `npm ci` runs them, because the patches and the native builds need them.
+`deploy` has sudo, so a bad package could take the container. The committed lockfile is the protection.
+Read lockfile changes before you deploy them.
+
+**Hardening that is left out:**
+
+| Directive | Why |
+|---|---|
+| `IPAddressDeny`, `IPAddressAllow` | accepted but not enforced in this container |
+| `SocketBindDeny`, `SocketBindAllow` | accepted but not enforced in this container |
+| `MemoryDenyWriteExecute` | Node crashes: it compiles code while it runs. Java does too |
+| `PrivatePIDs` | works, but not needed next to `PrivateUsers`, and makes the program PID 1, which changes how signals reach it |
+| `ProcSubset=pid` | starts, but hides `/proc/meminfo` and similar, which Java and Node read |

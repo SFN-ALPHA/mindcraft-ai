@@ -1,0 +1,8 @@
+{
+    "name": "BOT_ACCOUNT_NAME",
+    "model": {
+        "api": "lmstudio",
+        "url": "http://MODEL_HOST:8080/v1",
+        "model": "qwen4-35b-a3b"
+    }
+}

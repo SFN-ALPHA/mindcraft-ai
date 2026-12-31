@@ -1,0 +1,60 @@
+# The version bridge between Jarvis and the Minecraft server. It holds the Microsoft sign-in.
+[Unit]
+Description=ViaProxy bridge for Jarvis
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/viaproxy/ViaProxy.jar
+# a start that keeps failing ends, so a bad config does not open the port again every ten seconds
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+# a user of its own: the bot, which can run model-written code, is another one
+User=viaproxy
+Group=viaproxy
+WorkingDirectory=/var/lib/viaproxy
+# refuse to start unless the config keeps the port on loopback, then check the port that was really opened
+ExecStartPre=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh config /etc/viaproxy/viaproxy.yml
+# ViaProxy writes the config file it is given, and does not start when it cannot, so it gets a copy
+ExecStartPre=/usr/bin/install -m 0600 /etc/viaproxy/viaproxy.yml /var/lib/viaproxy/viaproxy.yml
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx768M -XX:+DisableAttachMechanism -jar /opt/viaproxy/ViaProxy.jar config viaproxy.yml
+ExecStartPost=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh listen
+TimeoutStartSec=180
+Restart=always
+RestartSec=10
+SuccessExitStatus=143
+# saves.json holds the Microsoft token
+UMask=0077
+LimitCORE=0
+MemoryMax=1500M
+TasksMax=256
+
+# Hardening. Each was tried in the container; README.md lists what does not work there.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/viaproxy
+PrivateUsers=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

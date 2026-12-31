@@ -1,0 +1,10 @@
+# The agent's output.log is only added to. The app holds it open, hence copytruncate.
+/var/lib/mindcraft/bots/*/output.log {
+    su mindcraft mindcraft
+    weekly
+    rotate 8
+    compress
+    copytruncate
+    missingok
+    notifempty
+}
