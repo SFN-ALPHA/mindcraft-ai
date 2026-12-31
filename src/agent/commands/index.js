@@ -1,6 +1,7 @@
 import { getBlockId, getItemId } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
+import { forkCommands } from './fork.js'; // fork: commands this fork adds
 import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from './target.js';
 
 // Commands are kept by their name with a "!" in front, as players type them. The models write them without.
@@ -17,7 +18,7 @@ import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from '.
 // A command marked operatorOnly is for the people running the bot, like !restart. Players can type it and the
 // MindServer page can run it, but it is not in the docs given to the model and a model's block can not use it.
 
-const commandList = queryList.concat(actionsList);
+const commandList = queryList.concat(actionsList, forkCommands); // fork: forkCommands
 const commandMap = {};
 for (let command of commandList) {
     commandMap[command.name] = command;
