@@ -1,240 +1,115 @@
-<h1 align="center">🧠mindcraft⛏️</h1>
-<h1 align="center">
-  <a href="https://trendshift.io/repositories/14816" target="_blank"><img src="https://trendshift.io/api/badge/repositories/14816" alt="mindcraft-bots%2Fmindcraft | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-</h1>
+# Jarvis: a Mindcraft fork for one long-lived household bot
 
-<p align="center">Crafting minds for Minecraft with LLMs and <a href="https://prismarinejs.github.io/mineflayer/#/">Mineflayer!</a></p>
+This is a fork of [Mindcraft](https://github.com/mindcraft-bots/mindcraft) (`v0.2.0`), the project that lets a language model play Minecraft through [Mineflayer](https://prismarinejs.github.io/mineflayer/#/).
 
-<p align="center">
-  <a href="https://github.com/mindcraft-bots/mindcraft/blob/main/FAQ.md">FAQ</a> | 
-  <a href="https://discord.gg/mp73p35dzC">Discord Support</a> | 
-  <a href="https://www.youtube.com/watch?v=gRotoL8P8D8">Video Tutorial</a> | 
-  <a href="https://kolbynottingham.com/mindcraft/">Blog Post</a> | 
-  <a href="https://mindcraft-minecollab.github.io/index.html">Paper Website</a> | 
-  <a href="#minecollab">MineCollab</a>
-</p>
+Upstream is built for experiments: start a bot, give it a goal, watch what it does. This fork is built for one bot, called Jarvis, that lives on a private family survival server for months. He runs on a local model, does chores, and is meant to remember the world he works in and the people he works for.
 
-> [!Caution]
-Do not connect this bot to public servers with coding enabled. This project allows an LLM to write/execute code on your computer. The code is sandboxed, but still vulnerable to injection attacks. Code writing is disabled by default, you can enable it by setting `allow_insecure_coding` to `true` in `settings.js`. Ye be warned.
+For installing and configuring Mindcraft in general (models, profiles, settings), see [upstream's README](https://github.com/mindcraft-bots/mindcraft/blob/v0.2.0/README.md). This page covers what the fork changes.
 
-# Getting Started
-## Requirements
+> [!CAUTION]
+> Mindcraft can let a language model write and run code on your computer. Code generation is off by default; leave it off on any server you do not fully control. This fork is a personal project under active development: expect things to change.
 
-- [Minecraft Java Edition](https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc) (up to v1.21.11, recommend v1.21.6)
-- [Node.js Installed](https://nodejs.org/) (Node v18 or v20 LTS recommended. Node v24+ may cause issues with native dependencies)
-- At least one API key from a supported API provider. See [supported APIs](#model-customization). OpenAI is the default.
+## What the fork adds
 
-> [!Important]
-> If installing node on windows, ensure you check `Automatically install the necessary tools`
->
-> If you encounter `npm install` errors on macOS, see the [FAQ](FAQ.md#common-issues) for troubleshooting native module build issues
+Each item says whether it works today. "Works" means merged, with tests that pass; anything else is marked.
 
-## Install and Run
+### It runs on a current server, and stays up
 
-1. Make sure you have the requirements above.
+- **Plays on Minecraft 26.4.** The pinned Mineflayer speaks up to 26.1. The bot joins newer servers through [ViaProxy](https://github.com/ViaVersion/ViaProxy), and the fork fixes the two things that stopped that from working: servers from 26.2 on kick a client that never sends the end-of-tick packet, and upstream ignored the `minecraft_version` setting. *Works.* See [docs/design/server-bridge.md](docs/design/server-bridge.md).
+- **Comes back after a failure.** Upstream gives up on an agent that exits within ten seconds, which is exactly what a restarting Minecraft server causes. The fork retries with a growing delay, forever. *Works.*
+- **Installs the same way every time.** Dependencies are pinned to the versions the patches target, the lockfile is tracked, and a patch that fails to apply fails the install. Upstream's install could silently leave Mineflayer unpatched. *Works.*
 
-2. Download the [latest release](https://github.com/mindcraft-bots/mindcraft/releases/latest) and unzip it, or clone the repository.
+### It answers faster on a local model
 
-3. Rename `keys.example.json` to `keys.json` and fill in your API keys (you only need one). The desired model is set in `andy.json` or other profiles. For other models refer to the table below.
+A local model re-reads the whole prompt whenever its beginning changes, and upstream puts the text that changes every turn (position, inventory, nearby blocks) at the beginning. A profile here can set `conversing_context`: the system prompt then stays identical from turn to turn, and the changing text is sent after the conversation. On one shared consumer GPU with a 35B-class model, a warm turn went from about 20 seconds to about 7. *Works.* The measurements are in [docs/design/model-latency.md](docs/design/model-latency.md), and `tools/model-latency.js` repeats them on your own model host.
 
-4. In terminal/command prompt, run `npm install` from the installed directory
+### It remembers what things look like
 
-5. Start a minecraft world and open it to LAN on localhost port `55916`
+Jarvis can capture a build as a **template**: every block and its exact state, relative to one corner, saved as a small JSON file with the list of materials it takes.
 
-6. Run `node main.js` from the installed directory
+- `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate`, `!deleteTemplate`. *Works.*
+- Comparing a template with the world shows what is missing, extra or wrong, which is the basis for repairing damage.
+- Building a template somewhere else, turning or mirroring it, editing it on request and designing new ones are planned. See [docs/design/structures.md](docs/design/structures.md).
 
-If you encounter issues, check the [FAQ](https://github.com/mindcraft-bots/mindcraft/blob/main/FAQ.md) or find support on [discord](https://discord.gg/mp73p35dzC). We are currently not very responsive to github issues. To run tasks please refer to [Minecollab Instructions](minecollab.md#installation)
+### It gets a real long-term memory
 
+Upstream's memory is one text summary of about 4,000 characters that the model rewrites every twenty or so messages. Nothing else survives.
 
-# Configuration
-## Model Customization
+The fork adds a memory store in a single SQLite file, using Node's built-in `node:sqlite` and no new dependencies:
 
-You can configure project details in `settings.js`. [See file.](settings.js)
+- **What it keeps:** memories (notes, facts, preferences, events, places), every conversation turn, and a log of jobs so that an interrupted job can be resumed.
+- **How it recalls:** keyword search, all-words search, meaning (embeddings) and distance from where the bot stands, merged into one ranking and weighted by who said it, whether it is pinned and how old it is. Keyword and place search need no embedding model.
+- **More than one world:** places, events and jobs belong to the world they happened in; preferences and facts about people apply everywhere. The store enforces this, so coordinates from one world are never offered in another.
+- **Hard to lose:** nothing is deleted on the model's say-so; forgotten and corrected memories are kept. Backups are checked before they count, a damaged file is repaired on a copy or restored from backup, and a crash halfway through a repair is finished at the next start.
 
-You can configure the agent's name, model, and prompts in their profile like `andy.json`. The model can be specified with the `model` field, with values like `model: "gemini-2.5-pro"`. You will need the correct API key for the API provider you choose. See all supported APIs below.
+*Status: the store is built, reviewed and tested, but the bot does not use it yet.* Wiring it into the conversation, with `!remember`, `!recall`, `!forget` and `!pin`, is the next step. See [docs/design/memory.md](docs/design/memory.md).
 
-<details>
-<summary><strong>⭐ VIEW SUPPORTED APIs ⭐</strong></summary>
+### It has a character
 
-| API Name | Config Variable| Docs |
-|------|------|------|
-| `openai` | `OPENAI_API_KEY` | [docs](https://platform.openai.com/docs/models) |
-| `google` | `GEMINI_API_KEY` | [docs](https://ai.google.dev/gemini-api/docs/models/gemini) |
-| `anthropic` | `ANTHROPIC_API_KEY` | [docs](https://docs.anthropic.com/claude/docs/models-overview) |
-| `claude-code` (your Claude plan, through a signed in [Claude Code](https://claude.com/claude-code) CLI) | n/a | `claude-code/sonnet`, `opus`, `haiku` |
-| `xai` | `XAI_API_KEY` | [docs](https://docs.x.ai/docs) |
-| `deepseek` | `DEEPSEEK_API_KEY` | [docs](https://api-docs.deepseek.com/) |
-| `ollama` (local) | n/a | [docs](https://ollama.com/library) |
-| `qwen` | `QWEN_API_KEY` | [Intl.](https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api)/[cn](https://help.aliyun.com/zh/model-studio/getting-started/models) |
-| `mistral` | `MISTRAL_API_KEY` | [docs](https://docs.mistral.ai/getting-started/models/models_overview/) |
-| `replicate` | `REPLICATE_API_KEY` | [docs](https://replicate.com/collections/language-models) |
-| `groq` (not grok) | `GROQCLOUD_API_KEY` | [docs](https://console.groq.com/docs/models) |
-| `huggingface` | `HUGGINGFACE_API_KEY` | [docs](https://huggingface.co/models) |
-| `novita` | `NOVITA_API_KEY` | [docs](https://novita.ai/model-api/product/llm-api?utm_source=github_mindcraft&utm_medium=github_readme&utm_campaign=link) |
-| `openrouter` | `OPENROUTER_API_KEY` | [docs](https://openrouter.ai/models) |
-| `hyperbolic` | `HYPERBOLIC_API_KEY` | [docs](https://docs.hyperbolic.xyz/docs/getting-started) |
-| `vllm` | n/a | n/a |
-| `cerebras` | `CEREBRAS_API_KEY` | [docs](https://inference-docs.cerebras.ai/introduction) |
-| `mercury` | `MERCURY_API_KEY` | [docs](https://www.inceptionlabs.ai/) |
+`profiles/jarvis.json` is a butler in the manner of the Iron Man character: semi-formal, dry, and working for his employer. *Works.* See [docs/design/persona.md](docs/design/persona.md).
 
-</details>
+### It deploys without Docker
 
-For more comprehensive model configuration and syntax, see [Model Specifications](#model-specifications).
+`deploy/` installs the bot in a plain Linux container under systemd. *Works, and has been rehearsed end to end against a local test server.*
 
-For local models we support [ollama](https://ollama.com/) and we provide our own finetuned models for you to use. 
-To install our models, install ollama and run the following terminal command:
-```bash
-ollama pull sweaterdog/andy-4:micro-q8_0 && ollama pull embeddinggemma
-```
+- The bot and ViaProxy run as separate users that cannot log in; the bot cannot change its own code or read ViaProxy's account token.
+- An egress firewall lets the bot reach the model host and nothing else.
+- ViaProxy must listen on localhost only, and a guard refuses to start it otherwise: anyone who could reach it could join the server as the bot.
+- Releases are built side by side. A deploy reports whether the bot actually reached the game, and one command goes back to the previous release.
 
-## Online Servers
-To connect to online servers your bot will need an official Microsoft/Minecraft account. You can use your own personal one, but will need another account if you want to connect too and play with it. To connect, change these lines in `settings.js`:
-```javascript
-"host": "111.222.333.444",
-"port": 55920,
-"auth": "microsoft",
+See [deploy/README.md](deploy/README.md).
 
-// rest is same...
-```
-> [!Important]
-> The bot's name in the profile.json must exactly match the Minecraft profile name! Otherwise the bot will spam talk to itself.
+## Planned
 
-To use different accounts, Mindcraft will connect with the account that the Minecraft launcher is currently using. You can switch accounts in the launcher, then run `node main.js`, then switch to your main account after the bot has connected.
+In rough order. The full list, with what each milestone delivers, is in [docs/roadmap.md](docs/roadmap.md).
 
-## MineCollab
+- **Owner-only listening,** with temporary, revocable access for a named guest, enforced in code and not in the prompt.
+- **A base book and protected zones:** named places, and areas where the bot may not break or place blocks.
+- **Storage and farming:** deterministic commands to harvest, replant and put items in the right chest. See [docs/farming-and-storage-plan.md](docs/farming-and-storage-plan.md).
+- **Building from templates,** with materials fetched from storage.
+- **Chest-room sorting, mining inside a marked zone, exploring and mapping.**
+- **Travel through Nether portals** to remembered places. See [docs/design/travel.md](docs/design/travel.md).
 
-MineCollab, the benchmark of collaborative tasks from the [paper](https://mindcraft-minecollab.github.io/index.html), is no longer part of Mindcraft. Its tasks, evaluation scripts and the `--task_path` and `--task_id` options were removed after release v0.1.4, together with the bot-to-bot conversation commands they were built on.
+## How it is built
 
-To run MineCollab, use [release v0.1.4](https://github.com/mindcraft-bots/mindcraft/tree/v0.1.4), which is the last one that contains it, and follow the [instructions in that release](https://github.com/mindcraft-bots/mindcraft/blob/v0.1.4/minecollab.md).
+- **Code does what must be dependable; the model chooses.** Farming a field, building a template or refusing a guest is code. Deciding what to do next and how to say it is the model.
+- **Rules are enforced in code.** A prompt can be talked around. Who may give orders, where blocks may be broken, and which world a memory belongs to are checked where the action happens.
+- **The fork deviates on purpose.** Upstream's physical-skill layer (movement, combat, survival) is followed and changed only through small marked hooks. Every changed upstream file is listed with its reason in `fork/deviations.json`, and a test fails if one is missing.
 
-## Docker Container
+## Tests
 
-If you intend to `allow_insecure_coding`, it is a good idea to run the app in a docker container to reduce risks of running unknown code. This is strongly recommended before connecting to remote servers, although still does not guarantee complete safety.
+None of them needs a language model or an API key.
 
-```bash
-docker build -t mindcraft . && docker run --rm --add-host=host.docker.internal:host-gateway -p 8080:8080 -e SETTINGS_JSON='{"profiles":["./profiles/gemini.json"],"host":"host.docker.internal"}' --volume ./keys.json:/app/keys.json --name mindcraft mindcraft
-```
-or simply
-```bash
-docker-compose up --build
-```
+| What | Count | Run with |
+| --- | --- | --- |
+| Unit tests | 248 | `npm test` |
+| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 69 scenarios | `npm run test:agent` |
 
-When running in docker, if you want the bot to join your local minecraft server, you have to use a special host address `host.docker.internal` to call your localhost from inside your docker container. Put this into your [settings.js](settings.js):
+The in-world tests need operator rights and build in the world. Run them only against a throwaway server, never a world you care about. `tools/remote-test.sh` runs either suite on a separate test machine; see the comments at its top.
 
-```javascript
-"host": "host.docker.internal", // instead of "localhost", to join your local minecraft from inside the docker container
-```
+## Getting started
 
-To connect to an unsupported minecraft version, you can try to use [viaproxy](services/viaproxy/README.md)
+1. Node 22 (22.5 or newer, for the built-in SQLite; tested on 22.24). Java is needed only for ViaProxy and for test servers.
+2. `npm ci`
+3. Copy `keys.example.json` to `keys.json` if your model needs a key, and pick a profile in `settings.js`.
+4. `node main.js`
 
-# Bot Profiles
+To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft_version` to `26.1`; [deploy/README.md](deploy/README.md) has a working configuration.
 
-Bot profiles are json files (such as `andy.json`) that define:
+## Where things are
 
-1. Bot backend LLMs to use for talking, coding, and embedding.
-2. Prompts used to influence the bot's behavior.
-3. Examples help the bot perform tasks.
-
-## Model Specifications
-
-LLM models can be specified simply as `"model": "gpt-5.4"`, or more specifically with `"{api}/{model}"`, like `"openrouter/google/gemini-2.5-pro"`. See all supported APIs [here](#model-customization).
-
-The `model` field can be a string or an object. A model object must specify an `api`, and optionally a `model`, `url`, and additional `params`. You can also use different models/providers for chatting, coding, vision, embedding, and voice synthesis. See the example below.
-
-```json
-"model": {
-  "api": "openai",
-  "model": "gpt-5.4",
-  "url": "https://api.openai.com/v1/",
-  "params": {
-    "max_tokens": 1000,
-    "temperature": 1
-  }
-},
-"code_model": {
-  "api": "openai",
-  "model": "gpt-5.4-mini",
-  "url": "https://api.openai.com/v1/"
-},
-"vision_model": {
-  "api": "openai",
-  "model": "gpt-5.4",
-  "url": "https://api.openai.com/v1/"
-},
-"embedding": {
-  "api": "openai",
-  "url": "https://api.openai.com/v1/",
-  "model": "text-embedding-3-small"
-},
-"speak_model": "openai/tts-1/echo"
-```
-
-`model` is used for chat, `code_model` is used for newAction coding, `vision_model` is used for image interpretation, `embedding` is used to embed text for example selection, and `speak_model` is used for voice synthesis. `model` will be used by default for all other models if not specified. Not all APIs support embeddings, vision, or voice synthesis.
-
-All apis have default models and urls, so those fields are optional. The `params` field is optional and can be used to specify additional parameters for the model. It accepts any key-value pairs supported by the api. Is not supported for embedding models.
-
-## Embedding Models
-
-Embedding models are used to embed and efficiently select relevant examples for conversation and coding.
-
-Supported Embedding APIs: `openai`, `google`, `replicate`, `huggingface`, `novita`
-
-If you try to use an unsupported model, then it will default to a simple word-overlap method. Expect reduced performance. We recommend using supported embedding APIs.
-
-## Voice Synthesis Models
-
-Voice synthesis models are used to narrate bot responses and specified with `speak_model`. This field is parsed differently than other models and only supports strings formatted as `"{api}/{model}/{voice}"`, like `"openai/tts-1/echo"`. We only support `openai` and `google` for voice synthesis.
-
-## Specifying Profiles via Command Line
-
-By default, the program will use the profiles specified in `settings.js`. You can specify one or more agent profiles using the `--profiles` argument: `node main.js --profiles ./profiles/andy.json ./profiles/jill.json`
-
-
-# Contributing
-
-We welcome contributions to the project! We are generally less responsive to github issues, and more responsive to pull requests. Join the [discord](https://discord.gg/mp73p35dzC) for more active support and direction.
-
-While AI generated code is allowed, please vet it carefully. Submitting tons of sloppy code and documentation actively harms development.
-
-## Patches
-
-Some of the node modules that we depend on have bugs in them. To add a patch, change your local node module file and run `npx patch-package [package-name]`
-
-## Testing
-
-None of the testing needs a model or an API key. There are two test suites, which say whether something is broken, and the challenges, which measure how well the bots get around, collect and fight.
-
-- `npm test` runs the unit tests in `tests/unit`. They cover logic that does not need a Minecraft world, like command parsing and how generated code is prepared for execution.
-- `npm run test:agent` runs the in-world tests in `tests/agent`, in two parts. The skill tests have a bot named `skill_tester` call skills like `placeBlock` and `collectBlock` directly, then check the blocks and its inventory. The agent tests start a real agent process through `main.js`, with the scripted `mock` model in place of a language model, and talk to it through the MindServer. That covers what the others can't: commands, the conversation loop, and writing and running code.
-- `npm run test:all` runs both suites.
-- The challenges in `tests/challenges` score the agent code with no model: courses built for one difficulty each (pathfinding, combat, and more), and a world suite that puts 40 bots in a real survival world and counts what they collect and how often they die. They need a dedicated server with RCON, not a LAN world. `npm run challenge` runs the pathfinder courses once a server is set up. See [tests/challenges/README.md](tests/challenges/README.md).
-
-The in-world tests need a world open to LAN with cheats enabled, on the host and port in `settings.js`. They work on a platform that the test bot builds high in the air and removes afterwards, so the terrain is left alone. By default the platform is at y=200 above where the test bot joins, and the bot says in chat where that is. Use `--at x,z` or `--y` to move it, `--filter text` to run some of the tests, and `--only skills` or `--only agent` to run one part.
-
-To add a test, add an entry to `tests/agent/skills.tests.js` or `tests/agent/agent.tests.js`. Each test gets an empty site and helpers that use coordinates relative to its corner. An agent test can also give rules for what the mock model answers, see `src/models/mock.js`.
-
-To message a running agent from the terminal, use `node tests/talk.js <agent> "<message>"`. A message that contains a command, like `!stats`, runs that command directly without the model, which is handy for trying out commands.
-
-Bots use commands by ending a response with a code block labeled `command` that holds JSON, like `{"name": "collectBlocks", "params": {"type": "oak_log", "num": 10}}`. Only these blocks run, so a bot can mention a command in its message without using it. Players type commands the short way, `!collectBlocks("oak_log", 10)`, with the arguments in the order the params are listed in `src/agent/commands`.
-
-## Development Team
-Thanks to all who contributed to the project, especially the official development team: [@MaxRobinsonTheGreat](https://github.com/MaxRobinsonTheGreat), [@kolbytn](https://github.com/kolbytn), [@icwhite](https://github.com/icwhite), [@Sweaterdog](https://github.com/Sweaterdog), [@Ninot1Quyi](https://github.com/Ninot1Quyi), [@riqvip](https://github.com/riqvip), [@uukelele](https://github.com/uukelele), [@mrelmida](https://github.com/mrelmida)
-
-
-## Citation:
-This work is published in the paper [Collaborating Action by Action: A Multi-agent LLM Framework for Embodied Reasoning](https://arxiv.org/abs/2504.17950). Please use this citation if you use this project in your research:
-```
-@article{mindcraft2025,
-  title = {Collaborating Action by Action: A Multi-agent LLM Framework for Embodied Reasoning},
-  author = {White*, Isadora and Nottingham*, Kolby and Maniar, Ayush and Robinson, Max and Lillemark, Hansen and Maheshwari, Mehul and Qin, Lianhui and Ammanabrolu, Prithviraj},
-  journal = {arXiv preprint arXiv:2504.17950},
-  year = {2025},
-  url = {https://arxiv.org/abs/2504.17950},
-}
-```
-
-## Contributors
-
-Thanks to everyone who has submitted issues on and off Github, made suggestions, and generally helped make this a better project.
-
-![Contributors](https://contrib.rocks/image?repo=mindcraft-bots/mindcraft)
+| Path | What |
+| --- | --- |
+| `docs/status.md` | What is done, what is next |
+| `docs/roadmap.md`, `docs/design/` | The plan and the designs |
+| `docs/backlog.md` | Small known issues |
+| `src/agent/memory/` | The memory store |
+| `src/agent/templates/` | Structure templates |
+| `src/agent/commands/fork.js` | The commands this fork adds |
+| `deploy/` | Install, deploy and rollback for a systemd container |
+| `tools/` | Remote test runner, model latency tool |
+| `fork/deviations.json` | Every upstream file the fork changed, and why |
+
+## Credits and licence
+
+Mindcraft is by Kolby Nottingham and its contributors. This fork keeps its MIT licence; see [LICENSE](LICENSE).
