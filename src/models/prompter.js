@@ -10,6 +10,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
 import { profileDefaults } from '../utils/profiles.js';
+import { describeSent, warnPerTurnPlaceholders, withContext } from './prompt_layout.js'; // fork: conversing_context
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +27,7 @@ export class Prompter {
                 this.profile[key] = base_profile[key];
         }
         // base overrides default, individual overrides base
+        warnPerTurnPlaceholders(this.profile); // fork: they would undo what conversing_context is for
 
         this.convo_examples = null;
         this.coding_examples = null;
@@ -196,17 +198,25 @@ export class Prompter {
 
             let prompt = this.profile.conversing;
             prompt = await this.replaceStrings(prompt, messages, this.convo_examples);
-            this.last_system_prompt = prompt; // kept for the MindServer page, which shows it as it was sent
+            // fork: the text that changes every turn goes after the conversation, so the server can reuse the rest
+            let context = null;
+            let turns = messages;
+            if (this.profile.conversing_context) {
+                context = await this.replaceStrings(this.profile.conversing_context, messages, this.convo_examples);
+                turns = withContext(messages, context);
+            }
+            const sent = describeSent(prompt, context); // fork: the page and the log show the context too
+            this.last_system_prompt = sent; // kept for the MindServer page, which shows it as it was sent
             let generation;
 
             try {
-                generation = await this.chat_model.sendRequest(messages, prompt);
+                generation = await this.chat_model.sendRequest(turns, prompt);
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');
                 }
                 console.log("Generated response:", generation);
-                await this._saveLog(prompt, messages, generation, 'conversation');
+                await this._saveLog(sent, messages, generation, 'conversation');
 
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
