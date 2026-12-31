@@ -8,6 +8,7 @@ import { plugin as collectblock } from 'mineflayer-collectblock';
 import { plugin as autoEat } from 'mineflayer-auto-eat';
 import plugin from 'mineflayer-armor-manager';
 import { startTickPhase } from './tick.js';
+import { sendTickEnds } from './tick_end.js'; // fork
 const armorManager = plugin;
 let mc_version = settings.minecraft_version;
 let mcdata = null;
@@ -54,6 +55,9 @@ export const WOOL_COLORS = [
 
 
 export function initBot(username) {
+    // fork: the settings are still empty when this file is imported, so a version set there was never used and
+    // the bot always auto-detected. Read it here, when the bot is made
+    if (settings.minecraft_version) mc_version = settings.minecraft_version;
     const options = {
         username: username,
         host: settings.host,
@@ -72,6 +76,7 @@ export function initBot(username) {
     if (view_distance > 0) options.viewDistance = view_distance;
 
     const bot = createBot(options);
+    sendTickEnds(bot, () => mcdata); // fork: see tick_end.js
     // what acts before the pathfinder and the other plugins in a tick: see tick.js
     startTickPhase(bot, 'early');
 
