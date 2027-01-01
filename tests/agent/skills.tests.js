@@ -30,6 +30,15 @@ async function expectStopsWhenInterrupted(bot, running, within = 3000) {
 
 export const tests = [
     {
+        name: 'the biome name is the one the server has for that place',
+        run: async ({ bot }) => {
+            const name = world.getBiomeName(bot);
+            // the server judges the name itself, so the test holds in any world
+            const reply = await skills.runCommand(bot, `/execute if biome ~ ~ ~ minecraft:${name}`);
+            assert.match(reply, /Test passed/, `the bot says ${name}, and the server says: ${reply}`);
+        }
+    },
+    {
         name: 'runCommand returns the error for a bad command',
         run: async ({ bot }) => {
             const reply = await skills.runCommand(bot, '/setblock here there nowhere stone');

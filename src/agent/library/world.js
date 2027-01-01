@@ -1,6 +1,7 @@
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
+import { biomeNameAt } from '../../fork/biomes.js'; // fork
 
 
 export function getNearestFreeSpace(bot, size=1, distance=8) {
@@ -553,6 +554,5 @@ export function getBiomeName(bot) {
      * @example
      * let biome = world.getBiomeName(bot);
      **/
-    const biomeId = bot.world.getBiome(bot.entity.position);
-    return mc.getAllBiomes()[biomeId].name;
+    return biomeNameAt(bot, bot.entity.position); // fork: numbers index the server's list, not minecraft-data's
 }
