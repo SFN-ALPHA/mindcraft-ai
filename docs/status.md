@@ -31,7 +31,7 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 ## Waiting on the owner
 
 - The one-time Microsoft sign-in for the bot's account in ViaProxy. The steps are in [deploy/README.md](../deploy/README.md). After it: point ViaProxy at the real server, deploy, and check that chat is signed.
-- Whether to push `develop` to the public repository, and whether to delete the old local `base` branch (see below).
+- Whether `develop` may be pushed after each merged and tested job without asking each time, and whether to delete the old local `base` branch (see below).
 - Confirm the multi-world proposal in [design/memory.md](design/memory.md).
 - Guest limits. Proposed: a guest can ask for chores, items and information, but cannot change zones, rules, places, access or memory, and cannot trigger generated code.
 - Default guest duration. Proposed: 60 minutes, capped at 24 hours.
@@ -51,6 +51,6 @@ Left from the rehearsals; all of it changes at the first production deploy:
 
 ## Branches
 
-- `develop` is the working branch: a clean history on top of upstream `v0.2.0`, safe to publish. Nothing has been pushed yet.
+- `develop` is the working branch: a clean history on top of upstream `v0.2.0`, safe to publish. It was pushed once, with the owner's approval; later commits are local until he approves the next push.
 - `base` is the earlier local history. Older versions of its documents contain private details, so it must never be pushed. It is kept only until the owner decides to delete it.
 - Private details (addresses, host names, keys) stay out of tracked files. They live in the git-ignored `private/` folder and in `~/.config/jarvis/`.
