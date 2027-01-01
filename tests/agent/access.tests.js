@@ -102,4 +102,47 @@ export const tests = [
             }
         }
     },
+    {
+        name: 'access: sent to a place under solid ground, it digs no way down for a guest, and does for the owner',
+        gamemode: 'survival',
+        rules: ({ at }) => {
+            // in the middle of the rock put under the platform
+            const { x, y, z } = at(7, -10, 7);
+            return [{ match: 'go down there', respond: commandBlock('goTo', { target: { block_loc: [x, y, z] }, closeness: 1 }) }];
+        },
+        run: async ({ agent, block, fill, command, teleport, readLog }) => {
+            const opened = () => {
+                let cells = 0;
+                for (let x = 4; x <= 10; x++)
+                    for (let z = 4; z <= 10; z++)
+                        for (let y = -14; y <= -1; y++) if (block(x, y, z)?.name === 'air') cells++;
+                return cells;
+            };
+            const errands = () => readLog().split('Agent executed: !goTo').length - 1;
+            let alex = null;
+            try {
+                await fill(4, -14, 4, 10, -2, 10, 'stone');
+                await teleport(7, 0, 7, agent.name);
+                await command(`/give ${agent.name} iron_pickaxe`);
+                agent.command('!allowUser("Alex", 5)');
+                await agent.expectOutput(/Alex is a guest for 5 minutes/);
+                alex = await joinAs('Alex');
+                assert.equal(opened(), 0, 'the rock is whole to begin with');
+
+                alex.whisper(agent.name, `go down there ${agent.tag}`);
+                await waitFor(() => errands() === 1, 60000, 'the guest\'s errand to end');
+                assert.equal(opened(), 0, 'no way was dug for the guest');
+
+                agent.say('go down there');
+                await waitFor(() => opened() > 3, 60000, 'a way to be dug for the owner');
+            } finally {
+                agent.command('!stop');
+                agent.command('!revokeUser("Alex")');
+                await sleep(1000);
+                alex?.quit();
+                await teleport(2, 0, 2, agent.name);
+                await fill(4, -14, 4, 10, -2, 10, 'air');
+            }
+        }
+    },
 ];

@@ -88,7 +88,7 @@ export class History {
         }
     }
 
-    async add(name, content) {
+    async add(name, content, turn = null) { // fork: turn: the one that adds it, if a turn does
         const said = content; // fork: the archive keeps the speaker apart from the words
         let role = 'assistant';
         if (name === 'system') {
@@ -99,7 +99,9 @@ export class History {
             content = `${name}: ${content}`;
         }
         this.turns.push({role, content, time: Date.now()});
-        if (role === 'user') this.agent.access?.said(name); // fork: whose words are now the latest in the conversation
+        // fork: whose words are now the latest in the conversation. What a guest's turn adds to it is theirs too
+        const by = role === 'user' ? name : turn?.kind === 'guest' ? turn.speaker : null;
+        if (by) this.agent.access?.said(by);
         this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
         // one compaction at a time: not every caller waits for add, and two at once summarized from the same old

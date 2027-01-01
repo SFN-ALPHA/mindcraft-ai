@@ -1,6 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
-import { keptByZone } from '../../jarvis/base/guard.js'; // fork: collecting says when a zone kept a block
+import { keptByZone, walksOnly } from '../../jarvis/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -4305,6 +4305,7 @@ const FALLING_BLOCKS = new Set(['sand', 'red_sand', 'gravel']);
  * stays within reach, and none with a liquid on top of it. Returns whether anything was gained.
  */
 async function drainFallingColumn(bot) {
+    if (walksOnly(bot)) return false; // fork: a guest's errand does not dig itself a way up
     const feet = bot.entity.position.floored();
     const solid = (block) => block && block.boundingBox === 'block';
     const carried = () => bot.inventory.items().reduce((sum, stack) => sum + stack.count, 0);
@@ -4766,6 +4767,7 @@ async function digDownToward(bot, x, y, z, stop_above = 3) {
      * Throws nothing but interrupts.
      * @returns {Promise<number>} how many blocks lower the bot is.
      **/
+    if (walksOnly(bot)) return 0; // fork: a guest's errand does not dig itself a way down
     const start_y = bot.entity.position.y;
     const held_types = () => bot.inventory.items().map(item => item.type);
     const isLiquid = (block) => !block || block.name === 'lava' || isWaterBlock(block);

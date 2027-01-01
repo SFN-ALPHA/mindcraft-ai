@@ -171,10 +171,12 @@ export class Agent {
                 console.log(this.name, 'received message from', username, ':', message);
 
                 let translation = await handleEnglishTranslation(message);
-                // fork: a guest's messages are answered one at a time; typed commands need no model
-                if (this.access.role(username) === 'guest' && !containsLegacyCommand(translation)) {
+                // fork: a guest's messages are answered one at a time, and of the commands they type, which need no model,
+                // one a second is taken
+                if (this.access.role(username) !== 'guest') this.gatherMessage(username, translation);
+                else if (!containsLegacyCommand(translation))
                     this.access.fromGuest(username, translation, said => this.handleMessage(username, said), settings.listen_cooldown ?? 1000);
-                } else this.gatherMessage(username, translation);
+                else if (this.access.takesCommand(username)) this.gatherMessage(username, translation);
             } catch (error) {
                 console.error('Error handling message:', error);
             }
@@ -322,7 +324,12 @@ export class Agent {
             max_responses = 1; // force only respond to this message, then let self-prompting take over
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
-            if (await this.access?.floor(turn) === false) break; // fork
+            // fork: an event the owner has spoken since is not asked about, which is not a goal with nothing to do
+            if (await this.access?.floor(turn) === false) {
+                used_command ||= !!turn.overtaken;
+                break;
+            }
+            if (checkInterrupt()) break; // fork: it may have waited, and been told to stop meanwhile
             this.flushBotMessages();
             let history = this.history.getHistory();
             let res;
@@ -350,7 +357,7 @@ export class Agent {
 
             if (command) { // ends with a command block
                 res = res.substring(0, command.end); // everything after the command is ignored
-                await this.history.add(this.name, res);
+                await this.history.add(this.name, res, turn); // fork: turn
                 const pre_message = res.substring(0, command.start).trim();
 
                 if (command.error) {
@@ -358,7 +365,7 @@ export class Agent {
                     console.warn('Agent wrote a bad command:', command.error);
                     if (pre_message.length > 0)
                         this.routeResponse(source, pre_message);
-                    await this.history.add('system', command.error);
+                    await this.history.add('system', command.error, turn); // fork: turn
                     continue;
                 }
 
@@ -378,7 +385,7 @@ export class Agent {
                 used_command = true;
 
                 if (execute_res)
-                    await this.history.add('system', execute_res);
+                    await this.history.add('system', execute_res, turn); // fork: turn
                 else
                     break;
                 // fork: the model is asked again at once, so a turn that only meets refusals ends
@@ -389,7 +396,7 @@ export class Agent {
             }
             else { // conversation response
                 this.routeResponse(source, res);
-                await this.history.add(this.name, res);
+                await this.history.add(this.name, res, turn); // fork: turn
                 break;
             }
             
@@ -414,7 +421,7 @@ export class Agent {
             return command.error;
         }
         // fork: a command picked in the page is the operator's. One given directly has no turn to be held back
-        const turn = this.access?.commandTurn(source, operator) ?? null;
+        const turn = this.access?.commandTurn(source, operator, command.commandName) ?? null;
         this.current_speaker = source;
         this.current_turn = turn;
         // fork: refused before any of it is recorded. Its arguments are the sender's own text, and the model reads the

@@ -213,3 +213,16 @@ test('answers go to the owners, and to the guests who are in the game', t => {
     agent.bot.players = { Alex: {}, Mallory: {} };
     assert.deepEqual(access.listeners(), ['Steve', 'Sam', 'Alex']);
 });
+
+test('gap 1: when a guest\'s answer is done, an owner goes before a guest who was waiting longer', async t => {
+    const { agent, access } = setup(t);
+    access.allow('Alex');
+    agent.prompting = 1;
+    access.writer = 'guest';
+    const order = [];
+    const wait = (name) => access.floor(access.turn(name, 'x')).then(() => order.push(name));
+    const waiting = [wait('Alex'), wait('Steve')];
+    agent.prompting = 0;
+    await Promise.all(waiting);
+    assert.deepEqual(order, ['Steve', 'Alex']);
+});

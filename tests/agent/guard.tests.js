@@ -112,6 +112,32 @@ export const tests = [
         assert.ok(beyond(), bot.output);
     }),
 
+    guarded('guard: on an errand that only walks, no column of sand is let run out to make a way', async (world) => {
+        const { bot, at, block, fill, gamemode, teleport, expectBlock } = world;
+        await gamemode('survival');
+        // walled in and roofed with bedrock, with sand standing in the one open side and nothing over it
+        await fill(4, 0, 4, 6, 3, 6, 'bedrock');
+        await fill(5, 0, 5, 5, 1, 5, 'air');
+        await fill(6, 3, 5, 6, 3, 5, 'air');
+        await fill(6, 0, 5, 6, 2, 5, 'sand');
+        await expectBlock(6, 2, 5, 'sand');
+        await teleport(5, 0, 5);
+        const goal = at(10, 4, 5);
+        const sand = () => [0, 1, 2].filter(y => block(6, y, 5)?.name === 'sand').length;
+        const climb = () => skills.goToPosition(bot, goal.x, goal.y, goal.z, 1).catch(() => {});
+        try {
+            installGuard(bot, () => zones, { mayTunnel: () => false });
+            await climb();
+            assert.equal(sand(), 3, bot.output);
+
+            installGuard(bot, () => zones, { mayTunnel: () => true });
+            await climb();
+            assert.ok(sand() < 3, `it may dig, so the column runs out. ${bot.output}`);
+        } finally {
+            installGuard(bot, () => zones);
+        }
+    }),
+
     guarded('guard: a ripe crop of a farm in a protected zone is harvested, the block beside it is not dug', async (world) => {
         const { bot, block, fill, gamemode, teleport, expectBlock, count } = world;
         await gamemode('survival');

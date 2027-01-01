@@ -1,8 +1,8 @@
 // Who the bot's actions are for. It is recorded where an action is asked for, ActionManager.runAction, whichever
 // command asked, so that a command added later is covered too. The bot's modes are its own and are not recorded.
 //
-// An action is a guest's, or nobody's (the owner's and the bot's own). The last one a mode or a death cut short is
-// remembered, so that the bot going back to it on a turn of its own does not change whose it is.
+// An action is a guest's, or nobody's (the owner's and the bot's own). The last of each that a mode or a death cut short
+// is remembered, so that the bot going back to it on a turn of its own does not change whose it is.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { nameKey } from './store.js';
@@ -25,7 +25,8 @@ export class Work {
         this.asker = new AsyncLocalStorage();
         this.jobs = new Set(); // actions asked for and not over, running or waiting their turn: {guest, what, dropped}
         this.running = null;
-        this.cut = null; // {guest, what, until}
+        // what was cut short, the newest last: 'guest' or 'owner' -> {guest, what, until}
+        this.cuts = new Map();
     }
 
     /**
@@ -47,13 +48,15 @@ export class Work {
             const job = { guest: back ? back.guest : claim.guest, what: claim.what, dropped: false };
             // a guest's action does not cut in on anyone else's, whatever the table says about its command
             if (job.guest && this.busy()) return notStarted('Not started: I am in the middle of something that no guest asked for.');
+            // a few asked at once read as a loop to the action manager, which then ends the process
+            if (job.guest && this.of(job.guest).length >= 2) return notStarted('Not started: two requests of yours are under way already.');
             this.forget(job.guest); // whatever starts next takes the place of what was cut short
             this.jobs.add(job);
             try {
                 const result = await run(label, this.own(job, fn), options);
                 // cut short by a mode or a death, not by a request or on purpose: the bot may go back to it
                 if (result?.interrupted && !result.timedout && !job.dropped && this.jobs.size === 1)
-                    this.cut = { guest: job.guest, what: job.what, until: this.now() + CUT_MS };
+                    this.remember(job);
                 return result;
             } finally {
                 this.jobs.delete(job);
@@ -80,9 +83,20 @@ export class Work {
         };
     }
 
+    remember({ guest, what }) {
+        const whose = guest ? 'guest' : 'owner';
+        this.cuts.delete(whose); // so that it is the newest
+        this.cuts.set(whose, { guest, what, until: this.now() + CUT_MS });
+    }
+
     /** The action cut short that this would go back to, or null. */
     carriesOn(what) {
-        return this.cut?.what === what && this.cut.until > this.now() ? this.cut : null;
+        return [...this.cuts.values()].filter(cut => cut.what === what && cut.until > this.now()).at(-1) ?? null;
+    }
+
+    /** The jobs a guest has running or waiting. */
+    of(name) {
+        return [...this.jobs].filter(job => !!job.guest && nameKey(job.guest) === nameKey(name));
     }
 
     /** Whether an action no guest asked for is running or waiting. */
@@ -97,7 +111,8 @@ export class Work {
 
     /** Forgets what was cut short. A guest does not make the bot forget work that is not a guest's. */
     forget(guest) {
-        if (!guest || this.cut?.guest) this.cut = null;
+        this.cuts.delete('guest');
+        if (!guest) this.cuts.delete('owner');
     }
 
     /** What is stopped on purpose is not gone back to. guest: who stops it, if a guest does. */
@@ -106,17 +121,29 @@ export class Work {
         this.forget(guest);
     }
 
+    /** A guest's stop. It ends what guests asked for: not a mode saving the bot's life, nor what starts meanwhile. */
+    async stopGuests(name) {
+        this.drop(name);
+        if (this.running?.guest) await this.halt();
+        if (!this.agent.actions.executing) this.agent.bot.emit('idle'); // what !stop does for anyone
+    }
+
     /**
      * Stops the guest's action if it is the one running. One still waiting finds out when it starts.
      * @returns {Promise<boolean>} whether they had an action running or waiting.
      */
     async stop(name) {
-        const theirs = (job) => !!job?.guest && nameKey(job.guest) === nameKey(name);
-        const jobs = [...this.jobs].filter(theirs);
+        const jobs = this.of(name);
         for (const job of jobs) job.dropped = true;
-        if (!theirs(this.running)) return jobs.length > 0;
-        this.agent.actions.cancelResume();
-        await this.agent.actions.stop();
+        if (!jobs.includes(this.running)) return jobs.length > 0;
+        await this.halt();
         return true;
+    }
+
+    // ends the action running now and no other: one of the owner's that starts while it winds down is left alone
+    async halt() {
+        const { actions } = this.agent;
+        actions.cancelResume();
+        await actions.stop({ only: actions.currentActionFn });
     }
 }

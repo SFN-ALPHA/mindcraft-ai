@@ -17,6 +17,7 @@ import { Work } from './work.js';
 
 const MINUTE = 60 * 1000;
 const WAIT_MS = 100;
+const TYPED_MS = 1000; // between the commands a guest types
 // the lines a server sends for chat, "<Name> text", and for a whisper, "Name whispers to you: text"
 const SENDER = /^<([^<>]*)> |^(?!<)([^]*?) whispers to you: /;
 
@@ -59,14 +60,18 @@ export class Access {
         // words: numbered in the order they are in the conversation
         this.stamp = 0;
         this.owner_at = 0; // the latest words of an owner's, or command an owner gave
+        this.owner_words_at = 0; // the latest words of an owner's
         this.guest_words = null; // {name, at}: the latest words of a guest's
         this.paused_at = 0; // when a step of the bot's own was last left undone for a guest's words
         this.earlier = []; // messages answered along with a later one of the same sender
         // the floor
         this.writer = null; // whose answer the model is writing, or wrote last: 'owner', 'guest' or 'own'
-        this.queue = { owner: 0, guest: 0, own: 0 }; // turns waiting to ask
+        this.owners_waiting = 0;
+        this.line = []; // the other turns waiting to ask, of guests and of the bot's own, in the order they came
         this.inbox = new Map(); // by nameKey, guests being answered: what they said next, or null
-        this.acting = new Map(); // by nameKey: called when a guest's turn sets about doing something
+        this.acting = new Map(); // by nameKey: for the turn about to be made, called when it sets about doing something
+        this.chores = new Map(); // by nameKey: the guest's turn that last did
+        this.typed_at = new Map(); // by nameKey
         this.prompting = new AsyncLocalStorage(); // the turn a prompt is being written for
         this.timers = new Map();
     }
@@ -126,6 +131,7 @@ export class Access {
         // the page's operator, giving a command that goes into the conversation
         if (this.isOwner(name) || (this.agent.current_turn?.operator && name === this.agent.current_speaker)) {
             this.ownerSpoke();
+            this.owner_words_at = this.stamp;
             return;
         }
         this.guest_words = { name, at: ++this.stamp };
@@ -137,10 +143,21 @@ export class Access {
         this.store?.hold(null);
     }
 
-    /** The turn of a command given directly: none, but for the operator's. An owner who gives one has spoken. */
-    commandTurn(source, operator) {
-        if (this.enabled && (operator || this.isOwner(source))) this.ownerSpoke();
+    /**
+     * The turn of a command given directly: none, but for the operator's. An owner who gives one has spoken, unless it
+     * takes a guest's time away: that guest's words are still the latest.
+     */
+    commandTurn(source, operator, command) {
+        if (this.enabled && command !== '!revokeUser' && (operator || this.isOwner(source))) this.ownerSpoke();
         return operator ? { operator: true } : null;
+    }
+
+    /** Whether a command a guest typed is taken: one a second, and the others are dropped without an answer. */
+    takesCommand(name) {
+        const key = nameKey(name);
+        if (this.now() - (this.typed_at.get(key) ?? -Infinity) < TYPED_MS) return false;
+        this.typed_at.set(key, this.now());
+        return true;
     }
 
     /** Whether a typed command's arguments may be written where the model reads them as the bot's own. */
@@ -194,6 +211,10 @@ export class Access {
         const role = this.role(speaker);
         const kind = role === 'self' ? 'own' : role === 'owner' ? 'owner' : 'guest';
         const turn = { speaker, kind, from: this.stamp, refused: 0 };
+        if (kind === 'guest') {
+            turn.acted = this.acting.get(nameKey(speaker));
+            this.acting.delete(nameKey(speaker));
+        }
         if (kind === 'owner') {
             // the owner's own words, for the commands that need them: this message, and theirs answered along with it
             const theirs = this.earlier.filter(m => nameKey(m.source) === nameKey(speaker));
@@ -211,39 +232,58 @@ export class Access {
         if (!turn || turn.operator || turn.kind === 'guest') return null;
         // the bot's own turn is free once any owner speaks. An owner's turn answers what was said before it
         const since = turn.kind === 'own' ? this.owner_at : turn.from;
-        return this.guest_words?.at > since ? this.guest_words.name : null;
+        // what the model had read when it was asked for the answer: words added while it wrote are for the next one
+        const latest = turn.read === undefined ? this.guest_words : turn.read;
+        return latest?.at > since ? latest.name : null;
     }
 
     /**
-     * Waits until this turn may put its words in the conversation and ask the model. A newer question throws away
-     * the answer being written, so: an owner waits only for a guest's answer; a guest and the bot's own turns wait
-     * for any answer and for an owner, and take turns with each other.
-     * @returns {Promise<boolean>} false if a guest was revoked or ran out of time while waiting.
+     * Waits until this turn may ask the model, and an owner's or a guest's until it may put its words in the
+     * conversation. A newer question throws away the answer being written, so: an owner waits only for a guest's
+     * answer; a guest's and the bot's own turns wait for any answer and for an owner, and then for each other in the
+     * order they came, so that one that asks again and again does not shut the others out.
+     * @returns {Promise<boolean>} false if the turn is over: a guest who is one no longer, or whose later turn has set
+     *     about something else, or an event of the bot's own that an owner has spoken since (turn.overtaken).
      */
     async floor(turn) {
         if (!turn || !this.enabled) return true;
+        // the bot's own turn puts its message in the conversation when it happens, and only waits to ask
+        if (turn.kind === 'own' && !turn.added) {
+            Object.assign(turn, { added: true, from: this.stamp });
+            return true;
+        }
         const taken = () => {
             const writing = this.agent.prompting > 0;
             if (turn.kind === 'owner') return writing && this.writer === 'guest';
             // an owner whose message is being gathered, or waiting, goes first
-            if (writing || this.queue.owner > 0 || this.agent.player_message_timer) return true;
-            return turn.kind === 'guest' ? this.queue.own > 0 && this.writer === 'guest'
-                : this.queue.guest > 0 && this.writer !== 'guest';
+            return writing || this.owners_waiting > 0 || !!this.agent.player_message_timer || this.line[0] !== turn;
         };
-        this.queue[turn.kind]++;
+        if (turn.kind === 'owner') this.owners_waiting++;
+        else this.line.push(turn);
         try {
             while (taken()) await sleep(WAIT_MS);
         } finally {
-            this.queue[turn.kind]--;
+            if (turn.kind === 'owner') this.owners_waiting--;
+            else this.line.splice(this.line.indexOf(turn), 1);
         }
+        if (turn.kind === 'own') {
+            // old news, as it is with nobody else about, where the owner's question throws its answer away
+            turn.overtaken = !turn.asked && this.owner_words_at > turn.from;
+            return !turn.overtaken;
+        }
+        if (turn.kind === 'guest')
+            return this.hears(turn.speaker) && !(turn.chore && this.chores.get(nameKey(turn.speaker)) !== turn);
         // what it answers goes into the conversation now: words added from here on came after
-        if (!turn.reading) Object.assign(turn, { from: this.stamp, reading: true });
-        return turn.kind !== 'guest' || this.hears(turn.speaker);
+        if (!turn.added) Object.assign(turn, { added: true, from: this.stamp });
+        return true;
     }
 
     /** Writes the model's answer for a turn, so that the prompt knows whose it is. */
     asking(turn, ask) {
-        if (turn) this.writer = turn.kind;
+        if (turn) {
+            Object.assign(turn, { asked: true, read: this.guest_words });
+            this.writer = turn.kind;
+        }
         return this.prompting.run(turn, ask);
     }
 
@@ -304,10 +344,18 @@ export class Access {
     /** Runs a command so that an action it starts is recorded as the right person's. */
     run({ commandName, args }, perform) {
         const turn = this.agent.current_turn;
-        if (turn?.kind === 'guest' && POLICY[commandName]?.body) this.acting.get(nameKey(turn.speaker))?.();
+        // a turn that sets about doing something has been answered: the guest's next message is read, to say stop with
+        if (turn?.kind === 'guest' && POLICY[commandName]?.body) {
+            this.chores.set(nameKey(turn.speaker), turn);
+            turn.chore = true;
+            turn.acted?.();
+        }
         const role = turn?.operator ? 'owner' : this.role(this.agent.current_speaker);
         let guest = role === 'guest' ? this.agent.current_speaker : null;
-        if (commandName === '!stop' || commandName === '!endGoal') this.work.drop(guest);
+        // a guest's stop, or one a guest's words may have asked for, ends the guests' work and nothing else
+        const stopper = guest ?? this.heldBy(turn);
+        if (commandName === '!stop' && stopper) return this.work.stopGuests(stopper).then(() => 'Agent stopped.');
+        if (commandName === '!stop' || commandName === '!endGoal') this.work.drop();
         // what the bot starts on its own after a guest's words is that guest's, unless it is going back to other work
         if (role === 'self' && POLICY[commandName]?.guest) guest = this.heldBy(turn);
         return this.work.as({ guest, own: role === 'self', what: subject(commandName, args) }, perform);

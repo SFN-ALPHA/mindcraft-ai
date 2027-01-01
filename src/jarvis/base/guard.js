@@ -197,6 +197,9 @@ function wrapBot(bot) {
     wrap('consume', () => useRefusal(bot, bot.heldItem?.name));
 }
 
+/** Whether the bot may only walk now: no step of a path, and no skill, digs or builds it a way. */
+export const walksOnly = (bot) => guards.has(bot) && tunnels.get(bot)?.() === false;
+
 /**
  * Teaches a pathfinder Movements class the zones, for every instance of it: the default one, those the skills, the
  * plugins and generated code make, whether they reach the pathfinder through setMovements or getPathTo.
@@ -220,7 +223,7 @@ export function guardMovements(Movements) {
         if (!guards.has(this.bot)) return neighbors;
         const bot = this.bot;
         // on an errand where the way may not be dug or built, like a guest's, no step breaks or places anywhere
-        const walks_only = tunnels.get(bot)?.() === false;
+        const walks_only = walksOnly(bot);
         let zones = null;
         return neighbors.filter(move => {
             // a useOne entry opens a door, it places nothing

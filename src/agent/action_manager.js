@@ -61,7 +61,7 @@ export class ActionManager {
         }
     }
 
-    async stop() {
+    async stop({ only = null } = {}) { // fork: only: stop that action, not one that starts while it winds down
         if (!this.executing) return;
         // prevent modes from starting a new action during the poll gap while stop() waits for executing to clear
         this.waiting++;
@@ -69,7 +69,7 @@ export class ActionManager {
             this.agent.cleanKill('Code execution refused stop after 10 seconds. Killing process.');
         }, 10000);
         try {
-            while (this.executing) {
+            while (this.executing && (!only || this.currentActionFn === only)) { // fork: only
                 this.agent.requestInterrupt();
                 console.log('waiting for code to finish executing...');
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -179,6 +179,7 @@ export class ActionManager {
             }
 
             // start the action
+            this.timedout = false; // fork: upstream sets it and never clears it, so every later action read as timed out
             await actionFn();
 
             // mark action as finished + cleanup
@@ -238,11 +239,12 @@ export class ActionManager {
     }
 
     _startTimeout(TIMEOUT_MINS = 10) {
+        const only = this.currentActionFn; // fork: the limit is this action's, not the next one's
         return setTimeout(async () => {
             console.warn(`Code execution timed out after ${TIMEOUT_MINS} minutes. Attempting force stop.`);
             this.timedout = true;
             this.agent.history.add('system', `Code execution timed out after ${TIMEOUT_MINS} minutes. Attempting force stop.`);
-            await this.stop(); // last attempt to stop
+            await this.stop({ only }); // last attempt to stop
         }, TIMEOUT_MINS * 60 * 1000);
     }
 
