@@ -19,6 +19,7 @@ import { BaseBook } from '../fork/base/book.js'; // fork: the base book
 import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
 import { Access, taking } from '../fork/access/service.js'; // fork: who the bot listens to
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
+import { splitWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
 
 export class Agent {
     /**
@@ -324,6 +325,7 @@ export class Agent {
         // fork: not a guest's turn, which alone can tell them what came of a command: a goal's turns answer the owners
         if (!self_prompt && this.self_prompter.isActive() && turn?.kind !== 'guest') // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
+        let untold = null; // fork: the result of a command whose text was held back, until the model's next reply
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             // fork: an event the owner has spoken since is not asked about, which is not a goal with nothing to do
@@ -352,15 +354,20 @@ export class Agent {
                 console.warn('no response')
                 // fork: an answer thrown away for a newer question is not a goal with nothing to do, which ends one
                 if (prompt_number < this.prompts_started) used_command = true;
+                else if (untold && !checkInterrupt()) this.routeResponse(source, resultSentence(untold)); // fork: or it is never told
                 break; // empty response ends loop
             }
 
+            untold = null; // fork: the model has answered
             const command = parseCommandBlock(res);
 
             if (command) { // ends with a command block
                 res = res.substring(0, command.end); // everything after the command is ignored
-                await this.history.add(this.name, res, turn); // fork: turn
                 const pre_message = res.substring(0, command.start).trim();
+                // fork: what a command that answers at once finds is for the next reply to say, so nothing said ahead
+                // of it is whispered or kept
+                const unsaid = holdsTextBack(command, !command.error && isAction(command.commandName), i + 1 < max_responses);
+                await this.history.add(this.name, unsaid ? res.substring(command.start) : res, turn); // fork: turn, unsaid
 
                 if (command.error) {
                     // a hallucinated command, bad JSON or wrong params: the model gets the error and tries again
@@ -378,7 +385,7 @@ export class Agent {
                 const refused = this.access?.check(command);
                 if (!refused) this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command.commandName));
 
-                this.routeResponse(source, pre_message, refused ? null : command); // fork
+                this.routeResponse(source, unsaid ? '' : pre_message, refused ? null : command); // fork
 
                 let execute_res = await executeCommand(this, command);
                 const command_name = command.commandName;
@@ -386,15 +393,24 @@ export class Agent {
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;
 
+                if (unsaid) untold = execute_res; // fork
                 if (execute_res)
                     await this.history.add('system', execute_res, turn); // fork: turn
-                else
+                else {
+                    if (unsaid) this.routeResponse(source, pre_message); // fork: with no result, it is all there is to say
                     break;
+                }
                 // fork: the model is asked again at once, so a turn that only meets refusals ends
                 if (turn?.end !== undefined) {
                     if (turn.end) this.routeResponse(source, turn.end);
                     break;
                 }
+            }
+            else if (hasToolMarkup(res)) { // fork: a command written as a tool call is not said, and is asked for again
+                console.warn('Agent wrote a command as a tool call');
+                await this.history.add(this.name, res, turn);
+                await this.history.add('system', TOOL_MARKUP_NOTICE, turn);
+                continue;
             }
             else { // conversation response
                 this.routeResponse(source, res);
@@ -487,7 +503,8 @@ export class Agent {
 
         if (settings.only_chat_with.length > 0) {
             for (let username of this.access?.audience(to_player) ?? settings.only_chat_with) { // fork: a guest hears only their own answers
-                this.bot.whisper(username, message);
+                for (const part of splitWhisper(message, username, this.bot.chatLengthLimit)) // fork: cut at spaces
+                    this.bot.whisper(username, part);
             }
             sendOutputToServer(this.name, message);
         }

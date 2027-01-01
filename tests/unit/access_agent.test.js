@@ -1692,7 +1692,9 @@ for (const [who, refused] of [['system', ON_MY_OWN], ['Steve', UNNAMED]]) {
         await agent.history.add('Steve', 'thanks');
         command.end(quote); // what a command reports
         await asks(requests, 2);
-        requests.at(-1)(`${quote}. ${allow}`); // and what the model writes
+        // and what the model writes: in a reply of its own, as text ahead of this command is not kept
+        await agent.history.add('Helper', quote);
+        requests.at(-1)(`${quote}. ${allow}`);
         if (who === 'Steve') {
             await asks(requests, 3);
             requests.at(-1)('done');

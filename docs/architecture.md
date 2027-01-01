@@ -90,6 +90,12 @@ The result is added to history as a `system` turn and the model is asked again. 
 
 The reply goes out through `routeResponse` and `openChat`: as whispers to the `only_chat_with` players if that list is set, and to a guest only when it answers them; otherwise as open chat.
 
+What is said of a reply is decided in `src/fork/chat.js`:
+
+- A long whisper is split at spaces into parts that each fit one chat message.
+- A reply with a command written as a tool call (`<tool_call>`, `<function=`) and no command block is not said. The model is told to write the command block, and asked again.
+- Text before a command that answers at once (queries, and the memory, base book, template and access commands) is neither said nor kept in history: the model states the outcome in its next reply. If that reply is empty, the first line of the command's result is said instead. The `*used ...*` note is still shown. Text before an action, `goToPlace` included, is said, as an acknowledgement. It is also said when the turn gets no next reply, as for a player's message while a goal runs.
+
 ### Skills
 
 `src/agent/library/skills.js` holds the things the bot can do (moving, digging, placing, crafting, fighting) and `src/agent/library/world.js` the things it can find out. Actions and generated code call both. A function's `/** ... **/` comment is the documentation the model is shown when it writes code.

@@ -15,6 +15,7 @@ Last updated 2027-01-01.
 | Restarts | An agent that exits quickly is retried after 5, 10, 20 … up to 300 seconds, forever |
 | Prompt layout | `conversing_context` keeps the system prompt identical between turns. A warm turn went from about 20 seconds to about 7. See [design/model-latency.md](design/model-latency.md) |
 | Persona | `profiles/jarvis.json`, approved by the owner. Revised after the rehearsals: a reply that ends in a command does not claim its outcome, the outcome is reported when the command answers, passing events are not saved as memories, and the base book as shown outranks the conversation |
+| What is said in chat | A long reply is split at spaces. Text the model writes before a command that answers at once is not said or kept, so the first thing heard is the outcome; if the model then says nothing, the command's own result is whispered. A command written in the model's tool-call format is not whispered, and the model is asked again |
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard; the profile the bot runs is built at each start from the release's profile and the install's own values. Installed in the container and rehearsed against a local test server with the real model |
 | Layout | Everything the fork added under `src/` is in `src/fork/`; unused upstream files (Docker, the Python wrapper, example profiles) are removed; the package is `mindcraft-ai` 0.1.0; `tools/check.sh` runs every check; [architecture.md](architecture.md) explains how the program is put together |
 | Base book | Named places, zones and standing rules per world, nine commands, a digest in the prompt (`$BASE`). See [design/base-book.md](design/base-book.md) |
@@ -24,11 +25,11 @@ Last updated 2027-01-01.
 | Memory store | `src/fork/memory/`: built, reviewed twice, merged |
 | Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, it saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
-| Tests | Unit: 574 tests, 572 pass, 2 skipped. In-world: 83 of 83 directly on Paper 26.1.2 and 83 of 83 through the bridge on Paper 26.4 in the last full run. One combat test has failed once after the test before it and passes alone (see the backlog). CI on GitHub runs the unit tests and the lint on every push |
+| Tests | Unit: 590 tests, 588 pass, 2 skipped. In-world: 83 of 83 directly on Paper 26.1.2 and 83 of 83 through the bridge on Paper 26.4 in the last full run. One combat test has failed once after the test before it and passes alone (see the backlog). CI on GitHub runs the unit tests and the lint on every push |
 
 ## Next
 
-1. **The rest of the rehearsal's observations** in [backlog.md](backlog.md): long replies are cut inside a word, text that looks like a command and is not one is whispered as it is, and the noise in the journal at every start.
+1. **In hand:** biome names behind the bridge, iron doors, and the storage registry (Milestone 3, first of three jobs).
 2. **Iron doors**: the bot opens wooden doors, gates and trapdoors on its way and shuts them; a door worked by a button, lever or plate it cannot pass yet. Asked for by the owner on the first day.
 3. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
 
