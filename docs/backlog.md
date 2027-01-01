@@ -20,6 +20,10 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 ## Memory in the bot
 
+- **A `place` memory is stamped with where the bot stood, not where the thing is.** In the rehearsal, "the spare diamonds are in the vault chest under the main stairs" was saved as a place at the bot's position, far from any base. Give `!remember` a way to say whether the thing is here, and attach a position only then.
+- The model pins memories on its own initiative. Pinned memories are in every prompt (at most eight are shown), so decide whether only the owner's request may pin.
+- Stopping the service does not close the memory store cleanly (a WAL file is left). Nothing is lost, since the WAL is replayed at the next start, but the bot should close the store on SIGTERM.
+- The first recall after the embedding model has been idle waits 1.5 seconds, gets no vector in time and falls back to keywords; the request still warms the model for the next turn.
 - `!forget` hides a memory but not the conversation in which it was said; `!recall` can still show that under past conversations. Decide whether forgetting should also hide the turns.
 - Anyone listed in `only_chat_with` counts as the owner for a memory's source, and `$OWNER` is the first entry. Revisit when guest grants arrive in Milestone 1: a guest must not write owner-grade memories.
 - Agents created from the web page have `world` and `long_term_memory` stripped by `settings_spec.json`, so their memory is off. Agents started by `main.js` are not affected.
@@ -41,6 +45,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - The container's profile (`/etc/mindcraft/jarvis.json`) is a hand-made copy of `profiles/jarvis.json` with the placeholders filled in, so it drifts when the repo's profile changes. The deploy should render it from the repo profile plus a small private file of values.
 - `tools/remote-test.sh` runs the bot as the admin user, so do not test code generation that way.
 - The CI workflow has never run.
+- `patch-package` warns at every install that the minecraft-data patch was written for 3.97.0 and is applied to 3.120.0. It applies, and this is upstream's state; regenerate the patch to silence it.
 
 ## Decisions for later
 

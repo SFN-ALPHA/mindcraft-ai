@@ -18,15 +18,15 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
 | Structure templates | Capture, list, describe, compare and delete. Merged, with unit and in-world tests |
 | Memory store | `src/agent/memory/`: built, reviewed twice, merged |
-| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. **Not yet deployed or tried with the real model** |
+| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, he saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
 | Tests | Unit: 301 tests, 299 pass, 2 skipped. In-world: 70 of 70, both directly on Paper 26.1.2 and through the bridge on Paper 26.4 |
 
 ## Next
 
-1. **Deploy with memory and rehearse it with the real model.** In the container: set `world` in the settings, and rebuild the profile from `profiles/jarvis.json` with its placeholders filled in (it must have `$RECALL` in `conversing_context` and the `memory_embedding` entry). Re-run `install.sh` so the new settings check is in place. Then ask Jarvis to remember and recall things, and check the log says memory is on.
-2. **Tidy the package**, if the owner agrees: package identity, one folder for the fork's code, removing unused upstream files, an architecture page, a project CLAUDE.md, one check command.
-3. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests.
+1. **Tidy the package**, if the owner agrees: package identity, one folder for the fork's code, removing unused upstream files, an architecture page, a project CLAUDE.md, one check command.
+2. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests.
+3. **Go live**, once the bot's account is signed in: see "State of the container".
 
 ## Waiting on the owner
 
@@ -40,7 +40,12 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 
 ## State of the container
 
-- The deployed bot is stopped, and ViaProxy's config still points at the local test server with no account sign-in, from the rehearsal. Both change at the first production deploy.
+Left from the rehearsals; all of it changes at the first production deploy:
+
+- The bot's service is stopped. ViaProxy's config points at the local test server with no account sign-in.
+- The settings say `"world": "rehearsal"`. Set the real world's name before going live; it can never be changed afterwards without moving that world's memories.
+- The bot's profile in the container was built by hand from `profiles/jarvis.json` with the placeholders filled in. Rebuild it whenever the repo's profile changes.
+- The memories, backups and conversation history made during the rehearsal were moved out of the bot's folder into a `rehearsal-…` folder beside it, so production starts with an empty memory.
 - The two test servers run as services, bound to localhost. The in-world tests need operator rights and build in the world, so they run only against these, never against a real server.
 - Talking to the running bot for a test: `node tests/talk.js <bot name> "<text>" --from <owner name> --quiet 30`. A shorter quiet window returns before the model answers.
 
