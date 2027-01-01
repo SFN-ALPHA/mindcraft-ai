@@ -55,3 +55,5 @@ Upstream's throttle on movement packets held or dropped that `position_look` whe
 - The first `position_look` after a `teleport_confirm` goes out at once, whenever it comes.
 - A `teleport_confirm` discards the held packet, which describes where the bot was before.
 - Otherwise movement packets stay 50 ms apart. Of those held back the newest wins, and a position and a look are combined into one `position_look`, so neither is lost.
+
+A click is not throttled, so it could also overtake a held movement packet. The server then judged it from where the bot had been: placing into the cell the bot had just walked out of was refused with the same "the block is still air" (5 to 7 of 12 tries, with or without the bridge). So a packet the server judges by the bot's position or look (placing, digging, using, hitting, window clicks, commands) now sends the held movement ahead of it.

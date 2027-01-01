@@ -185,6 +185,74 @@ test('a teleport_confirm with no answer lets one position_look through and nothi
     assert.equal(names().length, 6, 'the allowance is spent');
 });
 
+const ACTIONS = ['block_place', 'block_dig', 'use_item', 'use_entity', 'attack', 'window_click', 'chat_command',
+    'chat_command_signed'];
+
+test('an action never overtakes a held movement', () => {
+    for (const action of ACTIONS) {
+        for (const gap of [0, 1, 25, 49]) {
+            const { clock, sent, write, names } = throttled();
+            const click = {};
+            write('position', { x: 1 });
+            clock.advance(gap);
+            write('position', { x: 2 });
+            write(action, click);
+            assert.deepEqual(names(), ['position', 'position', action], `${action} after ${gap} ms`);
+            assert.deepEqual(sent[1][1], { x: 2 });
+            assert.equal(sent[2][1], click);
+            assert.equal(clock.timers.size, 0);
+            clock.advance(200);
+            assert.equal(sent.length, 3, 'the held packet is not sent twice');
+        }
+    }
+});
+
+test('an action takes the whole of what is held with it, a late timer or not', () => {
+    const { clock, sent, write } = throttled();
+    write('position', {});
+    write('position', { x: 2 });
+    write('look', { yaw: 90 });
+    clock.stall(60);
+    write('block_place', {});
+    assert.deepEqual(sent.slice(1), [['position_look', { x: 2, yaw: 90 }], ['block_place', {}]]);
+    assert.equal(clock.timers.size, 0);
+});
+
+test('an action with nothing held adds nothing, and the 50 ms count from a movement it let out', () => {
+    const { clock, write, names } = throttled();
+    write('block_dig', {});
+    write('position', {});
+    write('block_dig', {});
+    assert.deepEqual(names(), ['block_dig', 'position', 'block_dig']);
+    clock.advance(10);
+    write('position', {});
+    write('block_place', {}); // lets the movement out, 10 ms after the last
+    write('position', {});
+    clock.advance(49);
+    assert.equal(names().length, 5);
+    clock.advance(1);
+    assert.equal(names().at(-1), 'position');
+});
+
+test('after a teleport an action does not bring back the movement from before it', () => {
+    const { write, names } = throttled();
+    write('position', {});
+    write('position', {});
+    write('teleport_confirm', { teleportId: 1 });
+    write('block_place', {});
+    assert.deepEqual(names(), ['position', 'teleport_confirm', 'block_place']);
+});
+
+test('what does not act from the bot\'s position leaves a movement held', () => {
+    const { write, names } = throttled();
+    const others = ['arm_animation', 'held_item_slot', 'set_creative_slot', 'player_input', 'entity_action',
+        'steer_vehicle', 'close_window', 'tick_end', 'keep_alive', 'pong', 'chat_message', 'flying'];
+    write('position', {});
+    write('position', {});
+    for (const name of others) write(name, {});
+    assert.deepEqual(names(), ['position', ...others]);
+});
+
 test('other packets pass untouched and in order while movement is held', () => {
     const { clock, sent, write, names } = throttled();
     const chat = { message: 'hi' };
@@ -222,9 +290,17 @@ test('a held packet sent late gets a tick_end in front of it only when it needs 
     assert.deepEqual(done.wire, ['position', 'tick_end', 'position']);
 });
 
+test('a movement let out by an action gets its tick_end too', () => {
+    const { wire, write } = guarded();
+    write('position', {});
+    write('position', {});
+    write('block_place', {});
+    assert.deepEqual(wire, ['position', 'tick_end', 'position', 'block_place']);
+});
+
 test('no two position packets reach the client without a tick_end between them', () => {
     const { clock, wire, write } = guarded();
-    const names = ['position', 'position_look', 'look', 'tick_end', 'teleport_confirm'];
+    const names = ['position', 'position_look', 'look', 'tick_end', 'teleport_confirm', 'block_place'];
     let seed = 1;
     const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
     for (let i = 0; i < 2000; i++) {
