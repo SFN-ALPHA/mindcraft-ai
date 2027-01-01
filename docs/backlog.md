@@ -20,7 +20,12 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - The bot made up a detail on its first day ("just south of the base", with no base recorded). The prompt could say that an empty base book means no base is known yet.
 - Doors, left after the door work: iron trapdoors are not handled; double iron doors and slow redstone doors are untested; a button round a corner is pressed without checking it is in sight; diagonal, jump and drop moves still take a closed hand door for free space, so a follow can stick in one until the stuck helper opens it; `useDoor` on a hand door still walks forward blindly and has no in-world test.
 - When idle, the `door_closing` mode shuts every open door within 10 blocks, also one somebody left open on purpose. If the owner wants open doors left alone, limit it to doors the bot opened.
-- Tests that fail when the container is busy (load average above 10): the timing test "an owner is answered within two answers however fast a guest talks" in `tests/unit/access_agent.test.js`, and in-world tests that wait for a teleport or a `/setblock`. They pass alone. Give them more time, or keep other work off the container while a gate runs.
+- Tests that fail when the container is busy: the timing tests "an owner is answered within two answers however fast a guest talks" in `tests/unit/access_agent.test.js` and the tidy timing test in `tests/unit/storage_room.test.js`, and in-world tests that wait for a teleport or a `/setblock`. They pass alone. A full in-world run is only a verdict when no other test run is going in the container.
+- "bot histories are read a page at a time" in `tests/unit/sessions.test.js` races with the 60 ms autosave and fails now and then. Make the test wait for the save instead of a fixed time.
+- Chat pacing (`src/fork/chat.js`): lines still waiting are lost when the bot exits, `!stfu` does not empty the queue, and `Access.tell` and the message on a clean kill go round it.
+- Shulker boxes are not read or recorded as containers.
+- `analyse.js` counts a tree that reaches more than 3 blocks past the walls only in part, so keeping the tree in a learnt build saves part of it.
+- Inside a `mine` zone the bot may mine ore and stone but the pathfinder may not yet dig its way through.
 - `!describeTemplate` with a `layer` prints the map whatever its width. Cap it, so a wide layer cannot flood a small model's context.
 - Sign text is captured into templates but has not been read from a real sign in an in-world test. It is not shown to the model, and should stay out of prompts unless treated as untrusted text.
 
