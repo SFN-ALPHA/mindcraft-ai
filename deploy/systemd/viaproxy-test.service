@@ -1,4 +1,4 @@
-# ViaProxy in front of the 26.4 test server: 127.0.0.1:55936 to 127.0.0.1:55926, no sign-in. Not enabled at boot.
+# ViaProxy in front of the 26.4 test server: 127.0.0.1:55936 to 127.0.0.1:55926, no sign-in. Enable them only on a machine that runs the in-world tests.
 [Unit]
 Description=ViaProxy for the Minecraft test server
 After=mc-test@t264.service
@@ -8,7 +8,10 @@ ConditionPathExists=/opt/mindcraft-dev/servers/viaproxy/ViaProxy.jar
 User=mctest
 Group=mctest
 WorkingDirectory=/opt/mindcraft-dev/servers/viaproxy
-ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx768M -jar ViaProxy.jar cli --bind-address 127.0.0.1:55936 --backend-address 127.0.0.1:55926 --auth-method NONE
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx384M -jar ViaProxy.jar cli --bind-address 127.0.0.1:55936 --backend-address 127.0.0.1:55926 --auth-method NONE
+MemoryMax=640M
+MemorySwapMax=64M
+CPUWeight=30
 Restart=on-failure
 RestartSec=10
 SuccessExitStatus=143

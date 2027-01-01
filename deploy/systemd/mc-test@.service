@@ -1,5 +1,5 @@
 # A throwaway Paper server for the tests: mc-test@t261 (port 55916) and mc-test@t264 (port 55926).
-# Both listen on localhost in offline mode; their server.properties say so. Not enabled at boot.
+# Both listen on localhost in offline mode; their server.properties say so. Enable them only on a machine that runs the in-world tests.
 [Unit]
 Description=Minecraft test server %i
 ConditionPathExists=/opt/mindcraft-dev/servers/%i/server.jar
@@ -8,7 +8,13 @@ ConditionPathExists=/opt/mindcraft-dev/servers/%i/server.jar
 User=mctest
 Group=mctest
 WorkingDirectory=/opt/mindcraft-dev/servers/%i
-ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms1G -Xmx2G -jar server.jar --nogui
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms512M -Xmx1G -jar server.jar --nogui
+# a small heap and a hard cap: two of these with 2G heaps, beside parallel test runs, once took all the memory of the
+# container the live bot runs in
+MemoryHigh=1400M
+MemoryMax=1600M
+MemorySwapMax=128M
+CPUWeight=30
 Restart=on-failure
 RestartSec=10
 SuccessExitStatus=143

@@ -24,6 +24,10 @@ Restart=always
 RestartSec=10
 UMask=0027
 MemoryMax=3G
+# the bot comes first where it shares a machine with tests: its memory is reclaimed last, and it gets the larger share
+# of the processor
+MemoryLow=1G
+CPUWeight=400
 TasksMax=512
 CPUQuota=300%
 

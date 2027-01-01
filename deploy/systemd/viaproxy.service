@@ -27,6 +27,8 @@ SuccessExitStatus=143
 UMask=0077
 LimitCORE=0
 MemoryMax=1500M
+MemoryLow=768M
+CPUWeight=400
 TasksMax=256
 
 # Hardening. Each was tried in the container; README.md lists what does not work there.
