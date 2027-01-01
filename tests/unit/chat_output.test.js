@@ -99,7 +99,8 @@ test('which commands leave the text before them unsaid', () => {
     assert.equal(holdsTextBack(named('!whoCanTalk'), false, true), true);
     assert.equal(holdsTextBack(named('!whoCanTalk'), false, false), false);
     assert.equal(holdsTextBack(named('!endGoal'), true, true), false);
-    assert.equal(holdsTextBack(named('!goToPlace'), false, true), false);
+    for (const slow of ['!goToPlace', '!placeExact', '!repairBuild'])
+        assert.equal(holdsTextBack(named(slow), false, true), false, slow);
     assert.equal(holdsTextBack(parseCommandBlock('```command\nnot json\n```'), false, true), false);
 });
 

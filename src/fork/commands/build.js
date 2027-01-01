@@ -1,15 +1,15 @@
 // Commands for building by hand and for repair. Telling which template a build is and what its repair takes only reads
-// the world, so those two are queries. Placing is an action: the bot may have to walk to within reach.
+// the world, so those two are queries. Placing and repairing are actions: the bot may have to walk to within reach.
 
 import * as skills from '../../agent/library/skills.js';
 import { placeExact } from '../build/place.js';
-import { describe, isReplaceable } from '../build/placement.js';
+import { isReplaceable } from '../build/placement.js';
+import { carried, comesWith, exact, LIMIT, runRepair } from '../build/repair_run.js';
 import { growBox } from '../templates/analyse.js';
 import { identify } from '../templates/fit.js';
 import { listTemplates, loadTemplate } from '../templates/library.js';
 import { natureOf } from '../templates/natural.js';
-import { GRASSY, repairPlan } from '../templates/repair.js';
-import { parseEntry } from '../templates/template.js';
+import { repairPlan } from '../templates/repair.js';
 import { blockReader, itemCheck, safely } from './templates.js';
 
 const coordinate = (axis) => ({ type: 'int', description: `${axis} coordinate of the cell` });
@@ -68,31 +68,12 @@ function identification(result) {
     return `${clip(result.text, MAX_IDENTIFY - tail.length - 1)} ${tail}`;
 }
 
-// the other half of a door or a bed comes with the first, so it is no cell of its own
-function comesWith(cell, cells) {
-    const { name, properties } = parseEntry(cell.entry);
-    if (properties.half !== 'upper' && properties.part !== 'head') return false;
-    return cells.some(other => {
-        const partner = parseEntry(other.entry);
-        if (partner.name !== name) return false;
-        const away = Math.abs(other.x - cell.x) + Math.abs(other.z - cell.z);
-        return properties.part === 'head'
-            ? partner.properties.part === 'foot' && other.y === cell.y && away === 1
-            : partner.properties.half === 'lower' && other.y === cell.y - 1 && away === 0;
-    });
-}
-
-const exact = (entry) => {
-    const { name, properties } = parseEntry(entry);
-    return describe(name, properties);
-};
 const at = (cell) => `${cell.x} ${cell.y} ${cell.z}`;
 
 const PARTS = {
     ground: {
         title: 'Ground to fill, before anything else',
-        // grass grows onto dirt by itself and can hardly be carried
-        lines: (plan) => plan.ground.cells.map(c => `${at(c)} ${GRASSY.includes(c.entry) ? 'dirt' : c.entry}`),
+        lines: (plan) => plan.ground.cells.map(c => `${at(c)} ${carried(c.entry)}`),
     },
     place: {
         title: 'Blocks to put back, in this order, after the ground',
@@ -176,8 +157,48 @@ export const buildCommands = [
             if (!plan.ok) return plan.error;
             if (listed !== undefined) return cellPage(plan, listed, page);
             if (plan.ground.cells.length === 0 && plan.place.length === 0) return plan.text;
-            return `${plan.text}\nPlace the cells with placeExact, ground first: repairPlan with part "ground", then "place", lists them.`;
+            return `${plan.text}\nrepairBuild carries this out. repairPlan with part "ground", "place" or "replace" lists the cells.`;
         })
+    },
+    {
+        name: '!repairBuild',
+        description: 'Repair a building to match a template, once the owner agreed to the repairPlan: fills the ground and puts back the missing blocks with what you carry, and says what is still lacking. Call it again to go on.',
+        params: {
+            'name': { type: 'string', description: 'the name of the template' },
+            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild said', domain: [0, 3, '[]'] },
+            'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
+            'limit': { type: 'int', description: 'the most cells to try in this call', optional: true, default: LIMIT },
+            'replace': { type: 'boolean', description: "true to also change blocks that differ from the template, only on the owner's word", optional: true, default: false },
+        },
+        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false) {
+            try {
+                if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
+                if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
+                if (!Number.isInteger(limit) || limit < 1) return `limit is a whole number from 1, not ${limit}.`;
+                const template = loadTemplate(agent.name, name);
+                const { bot } = agent;
+                let answer;
+                const done = await agent.actions.runAction('action:repairBuild', async () => {
+                    // a repair stands in one spot for long, which is not being stuck
+                    bot.modes?.pause('unstuck');
+                    const result = await runRepair(bot, template, { turns, origin: { x, y, z } }, {
+                        readBlock: blockReader(bot), itemExists: itemCheck(bot), replace: replace === true, limit,
+                        log: (line) => skills.log(bot, line),
+                    });
+                    answer = result.text;
+                    skills.log(bot, answer);
+                }, { timeout: -1 });
+                if (done.interrupted && !done.timedout) {
+                    // an interrupted action answers nothing, but how far it got has to be known later
+                    if (answer) await agent.history?.add('system', answer);
+                    return;
+                }
+                return done.message;
+            } catch (err) {
+                console.warn('Could not repair the build:', err);
+                return `Could not repair the build: ${err.message}`;
+            }
+        }
     },
     {
         name: '!placeExact',

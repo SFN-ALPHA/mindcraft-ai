@@ -7,7 +7,7 @@ const CHAT_LIMIT = 256;
 const RESULT_LIMIT = 200;
 
 // commands this fork adds that move the bot, which isAction does not know of: it reads upstream's list of actions only
-const SLOW_FORK_COMMANDS = ['!goToPlace'];
+const SLOW_FORK_COMMANDS = ['!goToPlace', '!placeExact', '!repairBuild'];
 
 // the tags of the tool-call formats models are trained on
 const TOOL_MARKUP = /<\/?(?:tool_call|tool_use|function_call|tool_response)\b[^<>]*>|<function=|<\/function>|<parameter=/i;

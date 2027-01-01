@@ -64,7 +64,7 @@ for (const turns of [0, 1]) {
         assert.match(plan, /^This is home, /);
         assert.match(plan, /First the ground/);
         assert.match(plan, /To put back: .*oak planks/);
-        assert.match(plan, /placeExact, ground first/);
+        assert.match(plan, /repairBuild carries this out/);
     });
 }
 

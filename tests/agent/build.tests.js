@@ -123,17 +123,22 @@ async function damagedHouse(world, run) {
     await fill(8, 4, 7, 9, 4, 8, 'air');
     await fill(9, 0, 8, 9, 1, 8, 'air');
     await expectBlock(9, 0, 8, 'air');
+    // and what it threw into one of the holes
+    await set(8, 2, 8, 'gravel');
 }
-
-const cellsOf = (text) => text.split('\n').map(line => line.match(/^(-?\d+) (-?\d+) (-?\d+) (\S+)/)).filter(Boolean)
-    .map(([, x, y, z, entry]) => ({ position: { x: Number(x), y: Number(y), z: Number(z) }, entry }));
 
 export const tests = [
     {
-        name: 'repair: a damaged house is identified from a wall block, its plan listed, and the cells place it again',
+        name: 'repair: a damaged house is identified from a wall block, planned, and repaired as far as the materials go',
         run: async (world) => {
             const { bot, at } = world;
-            const agent = { name: bot.username, bot };
+            // the part of the action manager a command uses
+            const actions = { runAction: async (label, action) => {
+                bot.output = '';
+                await action();
+                return { message: bot.output, interrupted: false, timedout: false };
+            } };
+            const agent = { name: bot.username, bot, actions };
             const run = (text) => {
                 const parsed = parseLegacyCommand(text);
                 assert.ok(!parsed.error, parsed.error);
@@ -160,22 +165,24 @@ export const tests = [
                 assert.match(plan, /To put back: .*cobblestone/);
 
                 await world.gamemode('survival');
-                for (const [item, count] of Object.entries({ dirt: 4, cobblestone: 4, oak_planks: 8, oak_log: 4, spruce_planks: 8 }))
+                assert.match(run(`!repairPlan(${call}, "ground")`), /\n-?\d+ -?\d+ -?\d+ dirt$/);
+
+                // everything but the spruce planks of the roof
+                await world.gamemode('survival');
+                for (const [item, count] of Object.entries({ dirt: 4, cobblestone: 4, oak_planks: 8, oak_log: 4 }))
                     await world.give(item, count);
                 await world.teleport(11, 2, 10);
-                // as the model would: a page, place it, and ask for the first page again
-                for (const part of ['ground', 'place']) {
-                    for (let round = 0; round < 3; round++) {
-                        const listed = run(`!repairPlan(${call}, "${part}")`);
-                        const cells = cellsOf(listed);
-                        if (cells.length === 0) break;
-                        console.log(listed);
-                        for (const cell of cells) {
-                            const result = await placeExact(bot, cell.position, cell.entry);
-                            assert.ok(result.ok, result.sentence);
-                        }
-                    }
-                }
+                const first = await run(`!repairBuild(${call})`);
+                console.log(first);
+                assert.match(first, /set 8 of 12 cells\./);
+                assert.match(first, /Still lacking: 4 spruce_planks\./);
+                assert.equal(world.block(8, 2, 8).name, 'oak_planks');
+                assert.equal(world.block(9, 0, 8).name, 'dirt');
+
+                await world.give('spruce_planks', 4);
+                const second = await run(`!repairBuild(${call})`);
+                console.log(second);
+                assert.match(second, /set 4 of 4 cells\.\nNothing needs repair\./);
                 assert.match(run(`!repairPlan(${call})`), /Nothing needs repair/);
             } finally {
                 remove();

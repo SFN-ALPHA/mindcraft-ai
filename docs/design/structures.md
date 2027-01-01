@@ -148,7 +148,7 @@ node tools/import-structures.js --jar cache/mojang_<version>.jar --match village
 
 ## Finding the reference and listing a repair
 
-Given a damaged building and a library of templates, `fit.js` says which one it is and how it lies, and `repair.js` lists what a repair has to do. Both are pure and change nothing in the world. `!identifyBuild` and `!repairPlan` are their commands ([building.md](building.md)); no command carries a plan out yet.
+Given a damaged building and a library of templates, `fit.js` says which one it is and how it lies, and `repair.js` lists what a repair has to do. Both are pure and change nothing in the world. `!identifyBuild` and `!repairPlan` are their commands, and `!repairBuild` carries a plan out ([building.md](building.md)).
 
 **Matching a block.** Only the properties the template lists count, so a fence listed without sides matches any fence. Properties that change with use are skipped, and so are those the game works out from the neighbours (a stair's shape, the sides of fences, walls and panes, `snowy`, `in_wall`, a chest's type), because damage changes them and a builder cannot choose them.
 

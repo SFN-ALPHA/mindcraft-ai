@@ -62,7 +62,7 @@ Two queries, both in `src/fork/commands/build.js`, change nothing. They give the
 
 From a block, the box is the one `!studyBuild` would grow (`growBox`). A spot in a room or beside a wall counts as the nearest built block within 4. Damage can split a building, so when that box is smaller than the template found, or nothing fits in it, the wider box that a study looks at is tried too; its result counts only if it still holds the spot.
 
-The templates are the bot's own: imported from the game (`tools/import-structures.js`) or learnt with `!studyBuild`.
+The templates are the bot's own: imported from the game (`tools/import-structures.js`) or learnt with `!studyBuild`. What carries a plan out is `!repairBuild`, below.
 
 In the cell lists, grass is listed as dirt, which is what can be carried; the upper half of a door and the head of a bed are left out, since they come with the other half; and a cell that says something is there needs `replace` true. The plan is made anew at every call, so placed cells drop out: after placing a page, ask for page 1 again.
 
@@ -78,7 +78,27 @@ bot:    pointedAt  ->  Steve is looking at oak_planks at 104, 66, -210, 5 blocks
         repairPlan vanilla_plains_small_house_1 2 101 64 -214
            ->  ... First the ground, missing in 9 columns ... To put back: 18 oak planks, 4 oak log ...
         (tells him what it takes)
-        repairPlan vanilla_plains_small_house_1 2 101 64 -214 ground
-           ->  101 63 -214 dirt ...
-        placeExact dirt 101 63 -214
+owner:  go ahead
+bot:    repairBuild vanilla_plains_small_house_1 2 101 64 -214
+           ->  Repairing vanilla_plains_small_house_1: set 22 of 31 cells.
+               Lacking the item: 9 cells at (103, 67, -213), ...
+               Still lacking: 9 oak_planks.
+               Fetch or craft what is lacking, then call repairBuild again.
 ```
+
+## Carrying a plan out
+
+`!repairBuild(name, turns, x, y, z, limit, replace)` is an action; the work is in `build/repair_run.js`. It makes the plan anew from the world and keeps nothing, so a call after an interrupt, a restart or a fetching trip goes on where the world stands. Guests may not run it.
+
+1. The ground cells, then, with `replace`, the blocks that differ, then the missing blocks, each in plan order and each by `placeExact`. Grass and path are placed as dirt; a door or bed is one cell.
+2. It uses what the bot carries. A cell whose item is missing is passed over, and the rest goes on.
+3. A block in the way is dug only where it is debris the plan lists to clear. A block that differs from the template is touched only with `replace`, which stands for the owner's word; that includes the other half of a door or bed.
+4. At most `limit` cells (40) are tried in a call. An interrupt stops it between two cells; what it did is then written to the history, since an interrupted action answers nothing. The `unstuck` mode is paused, or it would move a bot that repairs from one spot.
+
+The answer, at most 900 characters, says how many cells were set, what is left by reason with example positions (lacking item, nothing to place against, something in the way, out of reach, not placeable exactly, refused by a zone, failed), the items still lacking with counts, and whether calling again would do more.
+
+What it does not do:
+
+- **Scaffolding.** What can not be reached from ground the bot can walk to stays, and so does a block with nothing to click.
+- **Signs and the other blocks `placeExact` refuses** ("Not covered" above).
+- **Plants in a hole.** The ground fill digs nothing, so a flower that grew in a crater has to go first.

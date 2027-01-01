@@ -29,7 +29,8 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate',
         '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel', '!rememberPlace',
         '!forgetPlace', '!protectArea', '!allowArea', '!markZone', '!unmarkZone', '!setSource', '!removeSource', '!addRule', '!removeRule', '!allowUser',
-        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
+        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!digDown',
+        '!useOn', '!attack', '!discard', '!goToBed',
         '!takeFromChest', '!clearFurnace', '!tradeWithVillager'];
     for (const command of closed)
         assert.match(guest(command), /^Refused: Alex is a guest and guests cannot .+\. Only Steve can\.$/, command);
