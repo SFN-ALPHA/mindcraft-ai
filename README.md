@@ -1,136 +1,145 @@
-# Jarvis: a Mindcraft fork for one long-lived household bot
+# mindcraft-ai: a Mindcraft fork for one long-lived helper
 
-This is a fork of [Mindcraft](https://github.com/mindcraft-bots/mindcraft) (`v0.2.0`), the project that lets a language model play Minecraft through [Mineflayer](https://prismarinejs.github.io/mineflayer/#/).
+This is a fork of [Mindcraft](https://github.com/mindcraft-bots/mindcraft), which lets a language model play Minecraft. The fork turns it towards one job: a dependable helper that lives on a private survival server for months, runs on a local model, remembers, looks after a base and takes orders from its owner.
 
-Upstream is built for experiments: start a bot, give it a goal, watch what it does. This fork is built for one bot, called Jarvis, that lives on a private family survival server for months. He runs on a local model, does chores, and is meant to remember the world he works in and the people he works for.
+**Status: under active development, not yet run on a live server.** The bot plays on local test servers, including Minecraft 26.4. Long-term memory and installation have had a short rehearsal with a real local model. Base protection and access control have been tested only with a scripted stand-in model. Dedicated farming, storage and building commands are not built.
 
-For installing and configuring Mindcraft in general (models, profiles, settings), see [upstream's README](https://github.com/mindcraft-bots/mindcraft/blob/v0.2.0/README.md). This page covers what the fork changes; upstream's example profiles for other model providers are not kept here, so take them from upstream.
+## Mindcraft, the project underneath
 
-> [!CAUTION]
-> Mindcraft can let a language model write and run code on your computer. Code generation is off by default; leave it off on any server you do not fully control. This fork is a personal project under active development: expect things to change.
+Mindcraft connects language models to Minecraft through [Mineflayer](https://github.com/PrismarineJS/mineflayer), a JavaScript library that lets a program join a server as a player. A bot chats with the people in the game and acts by writing commands: go there, collect wood, craft a pickaxe. With code generation switched on, it can also write and run its own JavaScript.
 
-## What the fork adds
+It is a broad and generous platform:
 
-Each item says whether it works today. "Works" means merged, with tests that pass; anything else is marked.
+- It works with many hosted and local model providers, each bot described by a JSON file called a profile.
+- Several bots can play in one world and message each other.
+- It comes with a large set of skills (moving, mining, building, crafting, fighting), automatic behaviours such as self-defence that need no model, a web page to manage bots, and optional vision and speech.
+- Its authors published research on agents working together, [Collaborating Action by Action](https://arxiv.org/abs/2504.17950). The benchmark from that paper is in upstream's release [v0.1.4](https://github.com/mindcraft-bots/mindcraft/tree/v0.1.4).
 
-### It runs on a current server, and stays up
+Everything the bot here can do with its body starts with their work. This fork begins at upstream [`v0.2.0`](https://github.com/mindcraft-bots/mindcraft/tree/v0.2.0).
 
-- **Plays on Minecraft 26.4.** The pinned Mineflayer speaks up to 26.1. The bot joins newer servers through [ViaProxy](https://github.com/ViaVersion/ViaProxy), and the fork fixes the two things that stopped that from working: servers from 26.2 on kick a client that never sends the end-of-tick packet, and upstream ignored the `minecraft_version` setting. *Works.* See [docs/design/server-bridge.md](docs/design/server-bridge.md).
-- **Keeps its clicks.** Upstream throttles movement packets and could drop the one that answers a teleport. Behind the bridge a server from 26.3 on then ignores the bot's movement and every click on a block, without logging anything. The answer to a teleport is now never held back, and a click never overtakes a movement packet that is being held, which made the server refuse a block placed where the bot had just stood. *Works.*
-- **Comes back after a failure.** Upstream gives up on an agent that exits within ten seconds, which is exactly what a restarting Minecraft server causes. The fork retries with a growing delay, forever. *Works.*
-- **Installs the same way every time.** Dependencies are pinned to the versions the patches target, the lockfile is tracked, and a patch that fails to apply fails the install. Upstream's install could silently leave Mineflayer unpatched. *Works.*
+## What this fork is for
+
+Upstream is a platform for many models and experiments. A helper that shares your world for months needs something narrower, and that leads to three rules:
+
+1. **Reliability before breadth.** It should stay connected, come back after a failure, and answer soon enough to be worth asking.
+2. **Rules are enforced in code.** A prompt can be talked around. Who may give orders and where blocks may be broken are checked at the point where the action happens.
+3. **Memory outlasts the conversation.** What you told it last month should still be there.
+
+The model chooses what to do and how to say it. What must be dependable is ordinary code. This is a permanent fork that departs from upstream on purpose, and it records each departure.
+
+## What it adds
+
+| Addition | State |
+| --- | --- |
+| Playing on Minecraft 26.4, and staying up | Works on test servers |
+| Faster turns on a local model | Measured with a real model |
+| Long-term memory | Works in tests; tried briefly with a real model |
+| Structure templates (capture and compare) | Tested with a scripted model only |
+| Base book and block protection | Tested with a scripted model only |
+| Owner and guests | Tested with a scripted model only |
+| Deployment on a Linux container | Rehearsed against a test server |
+
+### It joins a current server and stays up
+
+The Mineflayer version used here speaks Minecraft up to 26.1. To join a newer server, the bot goes through [ViaProxy](https://github.com/ViaVersion/ViaProxy), a separate program that translates between an older client and a newer server.
+
+Making that work meant several fixes: sending a packet that newer servers require from every client, reading the `minecraft_version` setting that upstream ignored, and correcting two faults in how upstream spaces out movement packets. With those faults a server could refuse or silently ignore the bot's clicks on blocks.
+
+The bot also restarts itself after a failure, with a growing delay, where upstream gives up on an agent that exits within ten seconds (which is what a restarting server causes). Installs are reproducible: versions are locked, and a patch that does not apply fails the install.
+
+A bridge has costs: blocks and items newer than 26.1 reach the bot as older look-alikes. Details are in [server-bridge.md](docs/design/server-bridge.md).
 
 ### It answers faster on a local model
 
-A local model re-reads the whole prompt whenever its beginning changes, and upstream puts the text that changes every turn (position, inventory, nearby blocks) at the beginning. A profile here can set `conversing_context`: the system prompt then stays identical from turn to turn, and the changing text is sent after the conversation. On one shared consumer GPU with a 35B-class model, a warm turn went from about 20 seconds to about 7. *Works.* The measurements are in [docs/design/model-latency.md](docs/design/model-latency.md), and `tools/model-latency.js` repeats them on your own model host.
+A local model server can skip re-reading the start of a prompt if it has not changed. Upstream puts the text that changes every turn, such as position and inventory, near the start of the system prompt (the standing instructions sent with each request). A profile here can keep that part identical and send the changing text after the conversation.
 
-### It remembers what things look like
+On one shared consumer GPU with a 35B-class model, a warm turn went from about 20 seconds to about 7. The [measurements](docs/design/model-latency.md) can be repeated on your own setup with `tools/model-latency.js`.
 
-Jarvis can capture a build as a **template**: every block and its exact state, relative to one corner, saved as a small JSON file with the list of materials it takes.
+### It remembers
 
-- `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate`, `!deleteTemplate`. *Works.*
-- Comparing a template with the world shows what is missing, extra or wrong, which is the basis for repairing damage.
-- Building a template somewhere else, turning or mirroring it, editing it on request and designing new ones are planned. See [docs/design/structures.md](docs/design/structures.md).
+Upstream keeps one text summary of about 4,000 characters, which the model rewrites as the conversation grows. The fork adds a store in a single SQLite file:
 
-### It gets a real long-term memory
+- It keeps notes, facts, preferences, events and places, plus an archive of every conversation turn.
+- It recalls by keywords, by meaning (if you run an embedding model, which turns text into vectors) and by distance from where the bot stands.
+- Places and events belong to the world where they happened. Preferences and facts about people apply everywhere.
+- Nothing is deleted on the model's say-so. The file is backed up daily, and a damaged one is repaired or restored.
 
-Upstream's memory is one text summary of about 4,000 characters that the model rewrites every twenty or so messages. Nothing else survives.
+The bot has `!remember`, `!recall`, `!forget` and `!pin`, and relevant memories are added to its prompt each turn. Pulling lasting facts out of conversations without being asked is designed but not built. See [memory.md](docs/design/memory.md).
 
-The fork adds a memory store in a single SQLite file, using Node's built-in `node:sqlite` and no new dependencies:
+### It looks after a base
 
-- **What it keeps:** memories (notes, facts, preferences, events, places), every conversation turn, and a log of jobs so that an interrupted job can be resumed.
-- **How it recalls:** keyword search, all-words search, meaning (embeddings) and distance from where the bot stands, merged into one ranking and weighted by who said it, whether it is pinned and how old it is. Keyword and place search need no embedding model.
-- **More than one world:** places, events and jobs belong to the world they happened in; preferences and facts about people apply everywhere. The store enforces this, so coordinates from one world are never offered in another.
-- **Hard to lose:** nothing is deleted on the model's say-so; forgotten and corrected memories are kept. Backups are checked before they count, a damaged file is repaired on a copy or restored from backup, and a crash halfway through a repair is finished at the next start.
+The **base book** holds named places, zones and standing rules, exactly as given, in one file per world that you can edit by hand. See [base-book.md](docs/design/base-book.md).
 
-The bot archives every conversation turn, saves and looks things up with `!remember`, `!recall`, `!forget` and `!pin`, and gets its pinned memories and the ones that bear on the conversation put into its prompt each turn. *Works in tests; not yet tried at length with a real model.* See [docs/design/memory.md](docs/design/memory.md).
+The **block guard** stops the bot from digging or placing blocks inside a protected zone, whether the model asks with a command or writes code to do it. Route planning goes around those blocks, farm zones still let their crop be worked, and if the base book cannot be read, everything is protected. It governs the bot's own digging and placing, not every consequence: flowing water, explosions and damage to item frames or minecarts are outside it. The full list is in [guard.md](docs/design/guard.md).
 
-### It keeps a book of the base, and protects it
+**Structure templates** record a build block by block, then describe it or compare it with the world to find what is missing or changed. The bot cannot yet build from one. See [structures.md](docs/design/structures.md).
 
-- **The base book:** named places, zones and standing rules, exactly as given, one hand-editable file per world. Nine commands edit and show it, and a short digest is in the prompt, with the rules word for word. *Works.* See [docs/design/base-book.md](docs/design/base-book.md).
-- **The block guard:** inside a protected zone the bot cannot dig or place, whether the model asks with a command or writes code for it, because the bot's own block-changing functions are wrapped. A farm zone lets its own crop be harvested and sown. The pathfinder plans around protected blocks. If the book cannot be read, everything is protected until it is repaired. *Works.* See [docs/design/guard.md](docs/design/guard.md).
+### Who it listens to
 
-### It listens to its owner
+Only the owner is heard: other players' messages never reach the model. The owner can let a guest in for a limited time. By design, a guest may ask for simple chores and items, but cannot change memory, zones or access, run generated code, take from chests or interrupt the owner's work. See [access.md](docs/design/access.md).
 
-- **Only the owner is heard.** Anyone else's chat, whispers and typed commands never reach the model. A sender's name is taken from the chat line and must match exactly.
-- **Guests by the owner's word:** `!allowUser` lets a named player in for a limited time and `!revokeUser` ends it, and the model can grant access only to a player the owner named in the message it is answering.
-- **Limits enforced where commands run:** every command is classified, and one that is not is refused for guests. A guest can ask for chores and items, but cannot change zones, rules, places, memory or access, run generated code, take from chests, or stop the owner's work.
+Before you rely on it:
 
-*Works in tests. It has been reviewed three times for ways around it; the fixes from the third review are not in yet (see [docs/status.md](docs/status.md)), and it has not been tried with a real model.* See [docs/design/access.md](docs/design/access.md).
-
-### It has a character
-
-`profiles/jarvis.json` is a butler in the manner of the Iron Man character: semi-formal, dry, and working for his employer. *Works.* See [docs/design/persona.md](docs/design/persona.md).
+- **Try it on a throwaway server before trusting it with guests.** It has been through three rounds of review and fixes, each of which found ways around it, but it has not yet met a real model or real players. What is known to remain is listed in [access.md](docs/design/access.md).
+- **It is off until you name an owner.** With `only_chat_with` empty, everyone is heard.
+- **Names come from the chat line.** Use a server in online mode (Mojang verifies each player). Servers that add ranks or team prefixes to names will leave even the owner unheard.
 
 ### It deploys without Docker
 
-`deploy/` installs the bot in a plain Linux container under systemd. *Works, and has been rehearsed end to end against a local test server.*
+[`deploy/`](deploy/README.md) installs the bot in a plain Linux container under systemd, with separate users for the bot and ViaProxy, example outbound firewall rules, and a one-command rollback.
 
-- The bot and ViaProxy run as separate users that cannot log in; the bot cannot change its own code or read ViaProxy's account token.
-- An egress firewall lets the bot reach the model host and nothing else.
-- ViaProxy must listen on localhost only, and a guard refuses to start it otherwise: anyone who could reach it could join the server as the bot.
-- Releases are built side by side. A deploy reports whether the bot actually reached the game, and one command goes back to the previous release.
+## Not built yet
 
-See [deploy/README.md](deploy/README.md).
-
-## Planned
-
-In rough order. The full list, with what each milestone delivers, is in [docs/roadmap.md](docs/roadmap.md).
-
-- **Storage and farming:** deterministic commands to harvest, replant and put items in the right chest. See [docs/farming-and-storage-plan.md](docs/farming-and-storage-plan.md).
-- **Building from templates,** with materials fetched from storage.
-- **Chest-room sorting, mining inside a marked zone, exploring and mapping.**
-- **Travel through Nether portals** to remembered places. See [docs/design/travel.md](docs/design/travel.md).
-- **Working with its owner:** behaviour tests against the real model, jobs that survive interruption, a report at login, memory saved without being asked. Proposed in the roadmap.
-
-## How it is built
-
-- **Code does what must be dependable; the model chooses.** Farming a field, building a template or refusing a guest is code. Deciding what to do next and how to say it is the model.
-- **Rules are enforced in code.** A prompt can be talked around. Who may give orders, where blocks may be broken, and which world a memory belongs to are checked where the action happens.
-- **The fork deviates on purpose.** Upstream's physical-skill layer (movement, combat, survival) is followed and changed only through small marked hooks. Every changed upstream file is listed with its reason in `fork/deviations.json`, and a test fails if one is missing.
-
-## Tests
-
-None of them needs a language model or an API key.
-
-| What | Count | Run with |
-| --- | --- | --- |
-| Unit tests | 474 | `npm test` |
-| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 79 scenarios | `npm run test:agent` |
-
-The in-world tests need operator rights and build in the world. Run them only against a throwaway server, never a world you care about. `tools/remote-test.sh` runs either suite on a separate test machine; see the comments at its top.
-
-`npm run check` runs the unit tests and lints the fork's own files; `tools/check.sh` does both on the test machine and adds shellcheck (`--in-world` adds the in-world suites).
+In rough order: storage and farming commands ([plan](docs/farming-and-storage-plan.md)), building from templates, chest sorting, mining inside a marked zone, exploring, and [travel through Nether portals](docs/design/travel.md). Also proposed: behaviour tests against the real model, jobs that resume after an interruption, and a report when the owner logs in. See the [roadmap](docs/roadmap.md).
 
 ## Getting started
 
-1. Node 22 (22.5 or newer, for the built-in SQLite; tested on 22.24). Java is needed only for ViaProxy and for test servers.
-2. `npm ci`
-3. In `profiles/jarvis.json`, replace the placeholders: `BOT_ACCOUNT_NAME` with the bot's account name, and `MODEL_HOST` and `EMBED_HOST` with where your model and embedding servers are (remove `memory_embedding` to run without embeddings). Copy `keys.example.json` to `keys.json` if your model needs a key.
-4. In `settings.js`, set the server's `host` and `port`, and put your own Minecraft name in `only_chat_with`.
-5. `node main.js`
+You need:
 
-To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft_version` to `26.1`; [deploy/README.md](deploy/README.md) has a working configuration.
+- Node.js 22.5 or later (tested on Node 22).
+- A Minecraft Java server. Start with one you can throw away.
+- A model endpoint. The example profile expects an OpenAI-compatible server on your network.
+
+Then:
+
+1. Clone this repository and run `npm ci`. Some dependencies need native build libraries; [deploy/README.md](deploy/README.md) lists them for Linux.
+2. Edit [`profiles/jarvis.json`](profiles/jarvis.json), an example persona profile: a dry, butler-like character.
+   - `BOT_ACCOUNT_NAME`: the bot's Minecraft name. On an online-mode server it must match its account exactly.
+   - `MODEL_HOST`: your model server. Also set the model name to one it serves, and drop `reasoning_effort` if it does not accept it.
+   - `EMBED_HOST`: an Ollama-compatible embedding server. Or remove `memory_embedding`; recall then uses words and places.
+3. Edit [`settings.js`](settings.js): the server's `host` and `port`, and your Minecraft name in `only_chat_with`. Set `load_memory` to `true` to carry the conversation over when you stop the bot and start it again.
+4. Run `node main.js`.
+
+API keys for hosted providers go in `keys.json` (copy [`keys.example.json`](keys.example.json)). An embedding server that needs a key reads `EMBEDDING_API_KEY` from the same file.
+
+**A server newer than 26.1** needs ViaProxy in front of it. Point `host` and `port` at ViaProxy and set `minecraft_version` to `26.1`. Make ViaProxy listen on `127.0.0.1` only, because anyone who can reach it joins as the bot. There is an [example configuration](deploy/config/viaproxy.yml.example). For a server of 26.1 or older with online mode, set `auth` to `microsoft`.
+
+**Other model providers.** Upstream's backends are still in `src/models/`, but this fork removed upstream's example profiles. [Upstream's README](https://github.com/mindcraft-bots/mindcraft/blob/v0.2.0/README.md) explains how to configure them.
+
+> **Warning:** Mindcraft can let a model write and run code on your computer. This is off by default (`allow_insecure_coding`). Leave it off on any server you do not fully control.
+
+## Tests
+
+None of the tests needs a language model or an API key. There are about 500 unit tests (`npm test`) and about 80 in-world scenarios (`npm run test:agent`), which use a scripted model in a real Minecraft server. Current results are in [status.md](docs/status.md).
+
+**The in-world tests need operator rights and build in the world. Run them only against a throwaway server.** See [tests/README.md](tests/README.md).
 
 ## Where things are
 
-`src/jarvis/` holds everything the fork added under `src/`; the rest of `src/` is upstream's, with small `// fork:` hooks.
+The fork's own code is in `src/fork/`. The rest of `src/` is upstream's, with small hooks marked `// fork:`. Every upstream file that was changed or removed is listed with its reason in [`fork/deviations.json`](fork/deviations.json), and a test fails if one is missing. If you want to borrow a piece, start with [architecture.md](docs/architecture.md).
 
 | Path | What |
 | --- | --- |
-| `docs/status.md` | What is done, what is next |
-| `docs/architecture.md` | How the program is put together, and where to make a change |
-| `docs/roadmap.md`, `docs/design/` | The plan and the designs |
-| `docs/backlog.md` | Small known issues |
-| `src/jarvis/memory/` | The memory store |
-| `src/jarvis/templates/` | Structure templates |
-| `src/jarvis/base/` | The base book and the block guard |
-| `src/jarvis/access/` | Who the bot listens to, and what a guest may run |
-| `src/jarvis/commands/` | The commands this fork adds |
-| `deploy/` | Install, deploy and rollback for a systemd container |
-| `tools/` | Remote test runner, model latency tool |
-| `fork/deviations.json` | Every upstream file the fork changed, and why |
+| `src/fork/memory/` | Long-term memory |
+| `src/fork/base/` | Base book and block guard |
+| `src/fork/access/` | Owner and guests |
+| `src/fork/templates/` | Structure templates |
+| `src/fork/commands/` | The commands this fork adds |
+| `profiles/`, `settings.js` | The bot's profile and settings |
+| `deploy/` | Install, deploy and rollback |
+| `tests/` | Unit tests, in-world tests and upstream's challenge courses |
+| `docs/` | [Status](docs/status.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [designs](docs/design/), [backlog](docs/backlog.md) |
 
-## Credits and licence
+## Credit and licence
 
-Mindcraft is by Kolby Nottingham and its contributors. This fork keeps its MIT licence; see [LICENSE](LICENSE).
+Mindcraft is by Kolby Nottingham, its development team and many contributors; [upstream's repository](https://github.com/mindcraft-bots/mindcraft) names them and says how to cite the paper. If you want a platform for trying models and multiple agents, use theirs. This fork keeps the MIT licence; see [LICENSE](LICENSE).
