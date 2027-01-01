@@ -10,7 +10,7 @@
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { connect, buildSite, removeSite, makeContext, sleep, waitFor, SITE_SIZE } from './site.js';
-import { startAgent } from './harness.js';
+import { startAgent, endStrayAgents } from './harness.js';
 import { tests as skill_tests } from './skills.tests.js';
 import { tests as sandbox_tests } from './sandbox.tests.js';
 import { tests as agent_tests } from './agent.tests.js';
@@ -94,6 +94,12 @@ async function runAgentTests(world) {
     });
 
     await world.reset();
+    // fork: a run that was cut off leaves its agent holding the port and the name
+    const strays = endStrayAgents();
+    if (strays) {
+        console.log(`Ended ${strays} test agent${strays === 1 ? '' : 's'} left behind by an earlier run.`);
+        await sleep(2000);
+    }
     const session = await startAgent({ rules, port: argv.mindserver, host: argv.host, mc_port: argv.port, version: argv.version }); // fork: version
     const agent = session.agent;
     console.log(`\nAgent ${agent.name}, driven by the mock model. Its output is logged to ${session.log_path}`);
