@@ -43,3 +43,26 @@ The lane spacing, the height it keeps to (surface, or a cave level), day or nigh
 3. What was seen: the watchers for explore, guard and search, writing to the base book and to memory.
 4. The commands (`!patrol`, `!explore`, `!searchArea`, with a pattern and a purpose), who may run them, and the plan-first answer.
 5. In-world tests on a built fixture: every cell of a small area is visited by lawnmower; a perimeter round returns to its start; a planted mob and a planted block are found and reported; a patrol resumes after an interruption.
+
+## Routes
+
+Step 1 above is built, in `src/fork/patrol/`, as logic with no game in it. A route maker answers with a route as data and one line to tell the owner before walking; nothing walks it yet. Nothing throws: a failure is `{ ok: false, error }` with a sentence.
+
+**The ground comes first.** `buildArea(area, standAt, { start, limit })` takes a box or a centre and radius (a disc), and `standAt(x, z, nearY)`, which gives the height the bot can stand at in a column, or null. It answers with the cells the bot can walk to *and back from*, by steps of at most one block up or three down, and a diagonal only where both ways round the corner are open. Other standable ground is listed in `pockets` with its size; `oneWay` marks ground the bot could drop into and not get out of. An area over 250,000 columns is refused.
+
+**Every maker takes that ground and a few options**, and answers `{ waypoints, length, seconds, roundsPerHour, closed, skipped, summary }`. Waypoints are cells, one at each turn and at least every 5 blocks (`every`); walking them in order is the whole route, and a closed round ends where it began. `speed` sets the time estimate (4.3 blocks a second). `makeRoute(ground, pattern, options)` picks the maker by name.
+
+| Maker | Options | The route |
+| --- | --- | --- |
+| `perimeter` | `margin` (1), `clockwise`, `backAndForth`, `from` | Round the outer edge, that many blocks in. Holes inside (a lake) are not edges |
+| `lawnmower` | `sight` (8), `from` | Lanes that far apart along the longer side, turn and turn about, joined by the shortest way |
+| `spiral` | `centre`, `spacing` (8), `inward` | Square turns out to the edges of the area, or in from them |
+| `waypointRound` (`waypoints`) | `points`, `order` (`shortest` or `given`), `closed`, `from` | Through the named places. A place more than 3 blocks from walkable ground is skipped |
+| `randomRoute` (`random`) | `seed` (needed), `count` (10), `apart` (8), `coverage` | Random points, more often where it has been least. The same seed gives the same route |
+| `frontier` | `coverage`, `count` (3), `sight` (8), `from` | To the nearest edge of what has not been seen, then the next ones. `done` when nothing is left |
+
+**What has been seen** is a separate record (`coverage.js`): `createCoverage`, `markSeen(record, point, radius)` as the bot goes, `shareSeen`, `describeUnseen` ("50% seen. Not yet: the south side, about 300 blocks."), and `saveCoverage` / `loadCoverage` as plain JSON of run lengths.
+
+**Interruptions.** `resumeIndex(route, position, { passed })` gives the next waypoint to walk to. With `passed`, the count already reached, it looks only a few ahead, so a bot that went home to eat does not jump over half the route. `reroute(ground, route, index, { from })` leaves out a blocked waypoint, links the rest again and says so; blocked cells stay blocked in the new route.
+
+**Limits.** A column has one height, so caves, bridges and upper floors are not covered: one level at a time, as `standAt` chooses. A route stays inside its area, even if the only way between two parts leads outside. Sight is a circle on the map and takes no account of walls. Lawnmower lanes do not add a detour for ground hidden behind an obstacle.
