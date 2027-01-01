@@ -8,8 +8,8 @@ The request fields of each are in the profile, so they can be tuned without code
 
 | Level | Fields | Use |
 | --- | --- | --- |
-| `quick` | `reasoning_effort: none`, `max_tokens: 600` | the short form of a long answer |
-| `normal` | `reasoning_effort: low`, `thinking_budget_tokens: 800`, `max_tokens: 2500` | ordinary turns, memory summaries |
+| `quick` | `reasoning_effort: low`, `thinking_budget_tokens: 0`, `max_tokens: 600` | the short form of a long answer |
+| `normal` | `reasoning_effort: low`, `thinking_budget_tokens: 400`, `max_tokens: 2000` | ordinary turns, memory summaries |
 | `deep` | `reasoning_effort: high`, `thinking_budget_tokens: 4000`, `max_tokens: 8000` | planning, evaluating, writing programs |
 | `deepest` | `reasoning_effort: xhigh`, `thinking_budget_tokens: 12000`, `max_tokens: 18000` | asked for in words, or `!think` twice |
 
@@ -68,3 +68,20 @@ A planning question ("place 10 double chests in a 9x7 room"), about 48 tokens a 
 | `high` | 38, and once 80 with all 3000 `max_tokens` on thinking and no answer | 1735, 3000 |
 
 Accepted `reasoning_effort` values are `none`, `low`, `high` and `xhigh`; `medium`, `minimal` and `chat_template_kwargs.enable_thinking` are errors.
+
+### A change of `reasoning_effort` makes the server read the prompt again
+
+Measured the same day with a 11,700-token system prompt. The server writes the effort at the start of the prompt, so each value is a prompt of its own:
+
+| Request | Prompt tokens read | Seconds before the first word |
+| --- | --- | --- |
+| `low` after `low`, any budget, also 0 | 4 to 250 | under 3 |
+| `none` after `low`, first time | all 11,783 | 22 |
+| `high` after `low`, first time | all 11,878 | 23 |
+| back to a value used before with this prompt | about 70 | 2 |
+
+So the first release, with `none` for the short form and `low` for the answer, paid a whole reading for each: a greeting took 61 seconds and its short form another 34. The rules that follow:
+
+- `quick` and `normal` use one effort and differ only in the budget, which is not written into the prompt. A budget of 0 gives no thinking at all.
+- `deep` and `deepest` use `high` and `xhigh`. Their first use after the model was loaded, or after the system prompt changed, costs one reading of the prompt; the bot has said "Let me think about that" by then. Going back and forth afterwards is cheap, while the server still holds each reading.
+- The keep-warm request is a `quick` one, so it renews the reading that ordinary turns use.

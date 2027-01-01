@@ -167,7 +167,9 @@ test('the ping carries the last conversation and asks for a dot, at quick with t
     } } } };
     await ping.call.complete(openai, { model: 'm' });
     assert.equal(packs.length, 1);
-    assert.equal(packs[0].reasoning_effort, 'none');
+    // the effort of an ordinary turn, or the ping would make the server read the prompt again, and keep the wrong reading
+    assert.equal(packs[0].reasoning_effort, 'low');
+    assert.equal(packs[0].thinking_budget_tokens, 0);
     assert.equal(packs[0].max_tokens, 2);
 });
 

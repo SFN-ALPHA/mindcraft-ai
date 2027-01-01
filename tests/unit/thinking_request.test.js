@@ -57,7 +57,7 @@ test('the level goes in the request, and only the answer comes back', async t =>
 test('tokens spent on thinking alone: asked once more a level lower, with the whole history', async t => {
     const { model, thinking, bodies } = await serve(t, [['Hm.', '', 'length'], ['Hm.', 'Done.']]);
     assert.equal(await thinking.call('coding', undefined).run(() => model.sendRequest(turns(), 'system')), 'Done.');
-    assert.deepEqual(bodies.map(body => body.max_tokens), [8000, 2500]);
+    assert.deepEqual(bodies.map(body => body.max_tokens), [8000, 2000]);
     assert.equal(bodies[1].messages.length, bodies[0].messages.length);
 });
 

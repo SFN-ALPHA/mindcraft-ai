@@ -19,8 +19,10 @@ export const DEEP_INSTRUCTION = 'This one deserves careful thought. Think it thr
 
 const DEFAULTS = {
     levels: {
-        quick: { reasoning_effort: 'none', max_tokens: 600 },
-        normal: { reasoning_effort: 'low', thinking_budget_tokens: 800, max_tokens: 2500 },
+        // quick and normal share one reasoning_effort: a model server writes it at the start of the prompt, so a
+        // change of it makes the server read the whole prompt again, 20 seconds and more. The budget is not written
+        quick: { reasoning_effort: 'low', thinking_budget_tokens: 0, max_tokens: 600 },
+        normal: { reasoning_effort: 'low', thinking_budget_tokens: 400, max_tokens: 2000 },
         deep: { reasoning_effort: 'high', thinking_budget_tokens: 4000, max_tokens: 8000 },
         deepest: { reasoning_effort: 'xhigh', thinking_budget_tokens: 12000, max_tokens: 18000 },
     },
