@@ -12,6 +12,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - Seen in the rehearsal with the real model on 2027-01-01, none of it blocking:
   - The bot often answers twice: once at once, and again when a command's result comes back. It also says a thing is done before the command has answered, and corrects itself when it is refused.
   - It saves passing things as memories ("the zone testpad was removed"), and a later answer mixed such a note up with the base book. What is worth remembering needs a rule in the prompt or in code.
+  - Once, the model wrote a command in another format (`<tool_call> <function=command> {"name": "whoCanTalk"}`), and the text went to chat as it was. Nothing ran; it gave the command properly on its next reply. Text that looks like a command and is not one should not be whispered.
   - Replies show the command in chat (`show_command_syntax` is `full`), and a long reply is cut where a whisper's length ends, sometimes inside a word.
   - At every start the journal has `Error getting server ... Expected 26.1, but found 26.4` (upstream's status ping sees the server behind the bridge) and three times `Error with embedding model, using word-overlap instead` (upstream picks examples and skills with an embedding model the profile does not name). Both are harmless and hide real errors. The second could use the embedding server that memory uses.
 - `!describeTemplate` with a `layer` prints the map whatever its width. Cap it, so a wide layer cannot flood a small model's context.
