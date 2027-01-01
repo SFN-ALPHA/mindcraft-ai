@@ -22,7 +22,7 @@
         { "file": "src/utils/mcdata.js", "reason": "minecraft_version is read when the bot is made, so the setting is used; tick_end packets keep the bot connected to 26.2+ servers; the position throttle is replaced by one that never holds back the answer to a teleport, which left a 26.4 server behind ViaProxy ignoring the bot" },
         { "file": "tests/agent/harness.js", "reason": "startAgent passes the --version of the in-world runner to the agent process, and lets a test give an extra agent its own profile and mock rules" },
         { "file": "tests/agent/run.js", "reason": "--version tells the bots their Minecraft version behind a protocol proxy, the fork's own test files are run, and an extra test agent can have its own profile and rules" },
-        { "file": "tests/agent/site.js", "reason": "connect takes the --version of the in-world runner for the test bot" },
+        { "file": "tests/agent/site.js", "reason": "connect takes the --version of the in-world runner for the test bot; a teleport to the site gets more time; a shifted platform left behind by a killed run is recognised by its floor and cleared" },
         { "file": "tests/agent/skills.tests.js", "reason": "the gives-up test lets the bot land before it checks for movement; it failed about one run in three on momentum alone" },
         { "file": "Dockerfile", "reason": "removed: this fork deploys without Docker" },
         { "file": "docker-compose.yml", "reason": "removed: this fork deploys without Docker" },

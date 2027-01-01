@@ -101,6 +101,20 @@ export async function buildSite(bot, options = {}) {
             }
         }
     }
+    // fork: a run that was killed after the bot had moved leaves its platform shifted against this one, so that less
+    // than half of it lies here. Its floor gives it away, and it is cleared with room to spare on every side
+    const old_floor = found.filter(entry => entry.startsWith(`${FLOOR} at `)).length;
+    if (found.length > 8 && old_floor >= 16) {
+        console.log(`Removing a shifted platform left behind by an earlier run (${old_floor} floor blocks here).`);
+        const reach = SITE_SIZE + 1;
+        bot.chat(`/fill ${site.x - reach} ${y - 1} ${site.z - reach} ${site.x + SITE_SIZE + reach} ${y + SITE_HEIGHT - 1} ${site.z + SITE_SIZE + reach} air`);
+        bot.chat('/kill @e[type=item]');
+        await waitFor(() => !found.some(entry => {
+            const [fx, fy, fz] = entry.match(/\((-?\d+), (-?\d+), (-?\d+)\)$/).slice(1).map(Number);
+            return !bot.blockAt(new Vec3(fx, fy, fz))?.name.endsWith('air');
+        }), 10000, 'the shifted platform to be removed');
+        found.length = 0;
+    }
     // a few stray blocks this high up are debris from an earlier run, more than that is somebody's build
     if (found.length > 8) {
         throw new Error(`The space for the test site is not empty, found ${found[0]} and ${found.length - 1} more blocks. Choose another spot with --at x,z or --y.`);
