@@ -1,5 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
+import { keptByZone } from '../../jarvis/base/guard.js'; // fork: collecting says when a zone kept a block
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -2179,6 +2180,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     const plugged = new Set(); // where holes were plugged, so the plugs are not collected in turn
     let air_trips = 0, had_at_breath = 0, last_tried = null; // trips for air since something was last gained
     const left_for_death = new Set(); // blocks left alone because the bot died near them a short while ago
+    const left_for_zone = new Set(); // fork: blocks a protected zone keeps
 
     // a block that can't be collected is tried once more, then skipped, so one bad block doesn't use up the whole request.
     // remembered across calls for 3 minutes so a re-issued request doesn't keep retrying the same unreachable block
@@ -2214,6 +2216,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         if (crop && !isRipe(block)) { unripe++; return false; }
         if (failures_at[block.position.toString()] >= 2) return false;
         if (exclude?.some(position => block.position.x === position.x && block.position.y === position.y && block.position.z === position.z)) return false;
+        if (keptByZone(bot, block.position)) { left_for_zone.add(block.position.toString()); return false; } // fork: before safeToBreak refuses it without a word
         if (isLiquid) return block.metadata === 0; // collect only source blocks
         if (plugged.has(block.position.toString())) return false;
         if (nearRecentDeath(bot, block.position)) { left_for_death.add(block.position.toString()); return false; }
@@ -2381,6 +2384,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 }
             }
             if (gained() >= num) break;
+            if (left_for_zone.size > 0) log(bot, `Left ${left_for_zone.size} ${blockType} alone: inside a protected zone.`); // fork
             if (left_for_death.size > 0)
                 log(bot, `Left ${left_for_death.size} ${blockType} alone: you died or twice ran out of air near there a short while ago. Look somewhere else.`);
             if (crop && unripe > 0)

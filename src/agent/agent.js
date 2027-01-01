@@ -16,6 +16,7 @@ import { speak } from './speak.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { AgentMemory } from '../jarvis/memory/service.js'; // fork: long-term memory
 import { BaseBook } from '../jarvis/base/book.js'; // fork: the base book
+import { installGuard } from '../jarvis/base/guard.js'; // fork: protected zones
 
 export class Agent {
     /**
@@ -73,6 +74,7 @@ export class Agent {
 
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
+        installGuard(this.bot, () => this.base.guardZones()); // fork: nothing is dug or placed in a protected zone
         watchAggro(this.bot);
         installReflexes(this.bot);
         

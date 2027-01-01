@@ -22,6 +22,12 @@ const MAX_HEIGHT = 384; // and along y: the height of the overworld
 const FARTHEST = 30_000_000;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const MORE = 'There is more in the base book: use baseInfo.';
+// a book that is there but can't be read may hold zones nobody can see, so until it is repaired everything is kept
+const EVERYTHING = Object.freeze({
+    name: 'everything, until the base book is repaired', kind: 'protected', dimension: null,
+    box: Object.freeze([Object.freeze([-FARTHEST, -4096, -FARTHEST]), Object.freeze([FARTHEST, 4096, FARTHEST])]),
+});
+const frozen = (zone) => Object.freeze({ ...zone, box: Object.freeze(zone.box.map(corner => Object.freeze(corner))) });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const emptyBook = () => ({ places: new Map(), zones: [], rules: [], extra: {} });
@@ -182,6 +188,15 @@ export class BaseBook {
             ({ name, kind, ...(crop !== undefined && { crop }), dimension, box: box.map(corner => [...corner]) }));
     }
 
+    /**
+     * The zones for the block guard, which asks at every block of a path search: one frozen list, made again only
+     * when the book changes. A book whose file can't be read protects everything, since its zones are unknown.
+     */
+    guardZones() {
+        if (!this.data) return this.file ? [EVERYTHING] : [];
+        return this.guard_zones ??= Object.freeze(this.zones().map(frozen));
+    }
+
     /** The places, as a copy: name to { dimension, x, y, z }. */
     places() {
         return Object.fromEntries([...this.data?.places ?? []]
@@ -221,6 +236,7 @@ export class BaseBook {
             return { ok: false, error: `The base book could not be saved (${err.message}).` };
         }
         this.data = data;
+        this.guard_zones = null;
         return { ok: true, ...result };
     }
 
@@ -292,6 +308,9 @@ export class BaseBook {
      * within the limit, rules never are.
      */
     digest(limit = 600) {
+        // said in every prompt, so that the model can explain the refusals and tell the owner
+        if (!this.data && this.file)
+            return `YOUR BASE BOOK CAN'T BE READ: ${this.reason}. Until it is repaired you may not dig or place any block. Tell your employer.`;
         const places = Object.entries(this.places()).map(([name, { dimension, x, y, z }]) =>
             `${name} (${x}, ${y}, ${z}${dimension === 'overworld' ? '' : ` in ${dimension}`})`);
         const zones = this.zones().map(({ name, kind, crop }) => `${name} (${kind}${crop ? `: ${crop}` : ''})`);

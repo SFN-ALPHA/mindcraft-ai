@@ -7,6 +7,7 @@
         { "file": "settings.js", "reason": "the settings world and long_term_memory, for long-term memory; the only profile is profiles/jarvis.json" },
         { "file": "src/agent/agent.js", "reason": "long-term memory is opened and closed with the agent, its notices reach the model, commands know who is speaking, and the base book is opened" },
         { "file": "src/agent/history.js", "reason": "every turn is archived in long-term memory, and memory.json is replaced whole, so a crash during a save loses nothing" },
+        { "file": "src/agent/library/skills.js", "reason": "collectBlock says when it left blocks alone because a protected zone keeps them" },
         { "file": "src/agent/commands/index.js", "reason": "the command list includes the commands this fork adds, from src/jarvis/commands/index.js" },
         { "file": "src/models/prompter.js", "reason": "a profile can keep its system prompt identical between turns: conversing_context is sent after the conversation; $RECALL puts long-term memory in the prompt $OWNER names who the bot works for and $BASE puts the base book in it" },
         { "file": "src/process/agent_process.js", "reason": "an agent that exits quickly is retried with a growing delay, not given up on; a pending retry can be cancelled" },

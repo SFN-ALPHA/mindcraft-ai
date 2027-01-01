@@ -210,3 +210,43 @@ test('the digest keeps to its limit by leaving out places and zones, never rules
     for (let i = 0; i < 4; i++) rules_only.addRule(long);
     assert.doesNotMatch(rules_only.digest(300), /baseInfo/);
 });
+
+test('the guard gets one frozen list, made again when the book changes', () => {
+    const book = open(folder());
+    assert.deepEqual(book.guardZones(), []);
+    book.addZone(zone('home'));
+    const zones = book.guardZones();
+    assert.deepEqual(zones, book.zones());
+    assert.equal(book.guardZones(), zones, 'the same list until a change');
+    assert.throws(() => { zones[0].box[0][0] = 9; }, TypeError);
+    assert.throws(() => zones.push(zone('b')), TypeError);
+    book.addZone(zone('shed', [[5, 0, 5], [6, 1, 6]]));
+    assert.equal(book.guardZones().length, 2);
+    book.removeZone('home');
+    assert.deepEqual(book.guardZones().map(z => z.name), ['shed']);
+    // a change that is refused leaves the list as it was
+    const before = book.guardZones();
+    assert.equal(book.addZone(zone('shed')).ok, false);
+    assert.equal(book.guardZones(), before);
+});
+
+test('a book that can\'t be read protects everything and says so in the prompt', async () => {
+    const { verdict } = await import('../../src/jarvis/base/zones.js');
+    const dir = folder();
+    writeFileSync(path.join(dir, 'family.json'), '{ "version": 1, ');
+    const book = open(dir);
+    const zones = book.guardZones();
+    assert.equal(zones.length, 1);
+    for (const dimension of ['overworld', 'the_nether', undefined]) {
+        for (const position of [{ x: 0, y: 64, z: 0 }, { x: -29_999_999, y: -64, z: 29_999_999 }, { x: 5, y: 319, z: 5 }]) {
+            const answer = verdict(zones, dimension, position, { action: 'dig', block: 'stone' });
+            assert.equal(answer.allowed, false);
+            assert.match(answer.reason, /until the base book is repaired/);
+        }
+    }
+    assert.deepEqual(book.zones(), [], 'nothing is listed, since nothing is known');
+    assert.match(book.digest(), /^YOUR BASE BOOK CAN'T BE READ: .*family\.json.*you may not dig or place any block\. Tell your employer\.$/);
+    // with no world named there can be no book, and nothing to protect
+    const off = BaseBook.open({ name: 'Jarvis' }, { settings: {}, dir: folder(), log });
+    assert.deepEqual([off.guardZones(), off.digest()], [[], '']);
+});
