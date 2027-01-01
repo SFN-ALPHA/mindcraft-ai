@@ -39,7 +39,7 @@ export const POLICY = Object.freeze({
     // generated code can do anything at all
     ...group(['!newAction'], { guest: false, cannot: 'have me write and run new code' }),
     // they can wreck a build: dig into it, fill over it, set it alight
-    ...group(['!placeHere', '!fillBlocks', '!digDown', '!useOn'], { guest: false, cannot: 'have me build, dig or use tools on the world' }),
+    ...group(['!placeHere', '!placeExact', '!fillBlocks', '!digDown', '!useOn'], { guest: false, cannot: 'have me build, dig or use tools on the world' }),
     // players, pets and livestock can be killed
     ...group(['!attack'], { guest: false, cannot: 'have me attack anything' }),
     // what is stored or carried is the owner's

@@ -26,7 +26,7 @@
         { "file": "tests/unit/actions.test.js", "reason": "the tests of generated code follow the rule that a program checks its own result" },
         { "file": "tests/unit/commands.test.js", "reason": "the chest commands take a copper chest" },
         { "file": "tests/agent/harness.js", "reason": "startAgent passes the --version of the in-world runner to the agent process, and lets a test give an extra agent its own profile and mock rules; a run that is told to end takes its agents with it, and test agents left behind by a run that was cut off can be ended" },
-        { "file": "tests/agent/run.js", "reason": "--version tells the bots their Minecraft version behind a protocol proxy, the fork's own test files are run, and an extra test agent can have its own profile and rules; test agents left behind by an earlier run are ended before the agent tests start" },
+        { "file": "tests/agent/run.js", "reason": "--version tells the bots their Minecraft version behind a protocol proxy, the fork's own test files are run, and an extra test agent can have its own profile and rules; test agents left behind by an earlier run are ended before the agent tests start; the tests of placing a block in its state are among them" },
         { "file": "tests/agent/site.js", "reason": "connect takes the --version of the in-world runner for the test bot; a teleport to the site gets more time; a shifted platform left behind by a killed run is recognised by its floor and cleared" },
         { "file": "tests/agent/skills.tests.js", "reason": "the gives-up test lets the bot land before it checks for movement; it failed about one run in three on momentum alone" },
         { "file": "Dockerfile", "reason": "removed: this fork deploys without Docker" },

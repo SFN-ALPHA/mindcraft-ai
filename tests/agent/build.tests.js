@@ -1,0 +1,355 @@
+// Placing a block in exactly its state, by hand in survival, read back from the server. The rules under test are in
+// src/fork/build/placement.js; tests/unit/build_placement.test.js covers the choices without a game.
+
+import assert from 'node:assert/strict';
+import { placeExact } from '../../src/fork/build/place.js';
+import { installGuard } from '../../src/fork/base/guard.js';
+import { parseEntry } from '../../src/fork/templates/template.js';
+import { sleep, waitFor } from './site.js';
+
+const SPOT = [6, 0, 6];
+const FACINGS = ['north', 'south', 'east', 'west'];
+const ALL_WAYS = [...FACINGS, 'up', 'down'];
+const AROUND = [[5, 0, 6], [7, 0, 6], [6, 0, 5], [6, 0, 7]];
+
+/** Survival, with the items, standing three blocks west of the spot. */
+async function ready(world, items, stand = [3, 0, 6]) {
+    await world.gamemode('survival');
+    for (const [item, count] of Object.entries(items)) await world.give(item, count);
+    await world.teleport(...stand);
+}
+
+async function set(world, cell, block) {
+    const { x, y, z } = world.at(...cell);
+    await world.command(`/setblock ${x} ${y} ${z} ${block}`);
+    await waitFor(() => world.block(...cell)?.name === block.split('[')[0], 3000, `${block} at ${cell}`);
+}
+
+// retries the server forced on a test, by cell state; see each()
+let strays = [];
+
+/** Places a state and checks what the server says stands there. Returns what is wrong, or null. */
+async function wrong(world, entry, cell = SPOT, { tries = 1 } = {}) {
+    const result = await placeExact(world.bot, world.at(...cell), entry);
+    const { name, properties } = parseEntry(entry);
+    const found = world.block(...cell);
+    const differs = found.name !== name ? [`it is ${found.name}`] : Object.entries(properties)
+        .filter(([key, value]) => String(found.getProperties()[key]) !== String(value))
+        .map(([key]) => `${key} is ${found.getProperties()[key]}`);
+    if (!result.ok || differs.length > 0) return `${entry}: ${[result.sentence, ...differs].join('; ')}`;
+    // a first way that is wrong must not hide behind the second
+    if (result.tries === tries) return null;
+    // Now and then the server judges a click by the look of the placement before, though the new one was sent first.
+    // The read-back catches that and the next try is right, so one such retry is let pass and said
+    if (tries === 1 && result.tries === 2) {
+        console.log(`        note: ${entry} took a second try`);
+        strays.push(entry);
+        return null;
+    }
+    return `${entry}: took ${result.tries} tries`;
+}
+
+/** Places each state in turn on the same spot, and reports every one that failed. */
+async function each(world, entries, { cell = SPOT, clear = [cell, cell], check } = {}) {
+    const failed = [];
+    strays = [];
+    for (const entry of entries) {
+        const problem = await wrong(world, entry, cell) ?? check?.(entry) ?? null;
+        if (problem) failed.push(problem);
+        await world.fill(...clear[0], ...clear[1], 'air');
+        await waitFor(() => world.block(...cell)?.name === 'air', 3000, 'the spot to be empty');
+    }
+    assert.deepEqual(failed, []);
+    // one is the server's doing, more would be a rule that is wrong at first and right by the second way
+    assert.ok(strays.length <= 1, `retries: ${strays.join(', ')}`);
+}
+
+/** Places a state facing east with the first look turned round, so that the first try comes out facing west. */
+async function backwards(world, entry) {
+    const { bot } = world;
+    const look = bot.look;
+    // the server now and then goes by the look before, so that one is turned round as well
+    await bot.look(Math.PI / 2, 0, true);
+    await sleep(500);
+    let turned = false;
+    bot.look = (yaw, pitch, force) => {
+        const by = turned ? 0 : Math.PI;
+        turned = true;
+        return look.call(bot, yaw + by, pitch, force);
+    };
+    try {
+        return await placeExact(bot, world.at(...SPOT), entry);
+    } finally {
+        bot.look = look;
+    }
+}
+
+const facings = (name, list = FACINGS) => list.map(facing => `${name}[facing=${facing}]`);
+
+const exact = (name, run) => ({ name: `exact: ${name}`, run });
+
+export const tests = [
+    exact('stairs in 4 facings and 2 halves, on a floor and under a ceiling', async (world) => {
+        await ready(world, { oak_stairs: 24 });
+        await each(world, FACINGS.map(f => `oak_stairs[facing=${f},half=bottom]`));
+        await set(world, [6, 3, 6], 'stone');
+        await each(world, FACINGS.map(f => `oak_stairs[facing=${f},half=top]`), { cell: [6, 2, 6] });
+    }),
+
+    // no floor and no ceiling: the first way is not there, and the height of the click on the wall gives the half
+    exact('stairs, slabs and trapdoors against the side of a wall', async (world) => {
+        await ready(world, { oak_stairs: 24, stone_slab: 16, oak_trapdoor: 16 });
+        const cell = [6, 1, 6];
+        for (const wall of [[7, 1, 6], [6, 1, 7]]) {
+            await set(world, wall, 'stone');
+            await each(world, [
+                ...FACINGS.flatMap(f => [`oak_stairs[facing=${f},half=top]`, `oak_stairs[facing=${f},half=bottom]`]),
+                'stone_slab[type=top]', 'stone_slab[type=bottom]',
+                `oak_trapdoor[facing=${wall[0] === 7 ? 'west' : 'north'},half=top]`,
+                `oak_trapdoor[facing=${wall[0] === 7 ? 'west' : 'north'},half=bottom]`,
+            ], { cell });
+            await set(world, wall, 'air');
+        }
+    }),
+
+    exact('slabs, bottom, top and double', async (world) => {
+        await ready(world, { stone_slab: 24 });
+        await each(world, ['stone_slab[type=bottom]', 'stone_slab[type=double]']);
+        assert.equal(world.count('stone_slab'), 21);
+        await set(world, [7, 0, 6], 'stone');
+        await each(world, ['stone_slab[type=top]']);
+        for (const half of ['bottom', 'top']) {
+            await set(world, SPOT, `stone_slab[type=${half}]`);
+            await each(world, ['stone_slab[type=double]']);
+        }
+        // on a slab of its own kind, the click must not grow the one below
+        await set(world, SPOT, 'stone_slab[type=bottom]');
+        await set(world, [7, 1, 6], 'stone');
+        assert.equal(await wrong(world, 'stone_slab[type=bottom]', [6, 1, 6]), null);
+        assert.equal(world.block(...SPOT).getProperties().type, 'bottom');
+    }),
+
+    exact('trapdoors on a floor and under a ceiling', async (world) => {
+        await ready(world, { oak_trapdoor: 16 });
+        await each(world, FACINGS.map(f => `oak_trapdoor[facing=${f},half=bottom]`));
+        await set(world, [6, 3, 6], 'stone');
+        await each(world, FACINGS.map(f => `oak_trapdoor[facing=${f},half=top]`), { cell: [6, 2, 6] });
+    }),
+
+    exact('pillars in 3 axes', async (world) => {
+        await ready(world, { oak_log: 16, hay_block: 16, basalt: 16, iron_chain: 16 });
+        for (const cell of AROUND) await set(world, cell, 'stone');
+        await each(world, ['oak_log', 'hay_block', 'basalt', 'iron_chain'].flatMap(n => ['x', 'y', 'z'].map(axis => `${n}[axis=${axis}]`)));
+    }),
+
+    exact('doors in 4 facings with each hinge', async (world) => {
+        await ready(world, { oak_door: 16 });
+        const upper = (entry) => {
+            const found = world.block(6, 1, 6);
+            const { hinge, facing } = parseEntry(entry).properties;
+            const p = found.getProperties();
+            return found.name === 'oak_door' && p.half === 'upper' && p.hinge === hinge && p.facing === facing
+                ? null : `${entry}: the upper half is ${found.name} ${JSON.stringify(p)}`;
+        };
+        await each(world, FACINGS.flatMap(f => ['left', 'right'].map(h => `oak_door[facing=${f},half=lower,hinge=${h}]`)),
+            { clear: [SPOT, [6, 1, 6]], check: upper });
+    }),
+
+    exact('a door hinge that the neighbours decide', async (world) => {
+        await ready(world, { oak_door: 4 });
+        // facing north, the east is on the right
+        assert.equal(await wrong(world, 'oak_door[facing=north,hinge=left]'), null);
+        assert.equal(await wrong(world, 'oak_door[facing=north,hinge=right]', [7, 0, 6]), null);
+        await world.fill(6, 0, 6, 7, 1, 6, 'air');
+        await set(world, [5, 0, 6], 'stone');
+        const refused = await placeExact(world.bot, world.at(...SPOT), 'oak_door[facing=north,hinge=right]');
+        assert.equal(refused.ok, false);
+        assert.match(refused.sentence, /the hinge would come out left/);
+        assert.equal(world.block(...SPOT).name, 'air');
+        // and the prediction is the game's
+        assert.equal(await wrong(world, 'oak_door[facing=north,hinge=left]'), null);
+    }),
+
+    exact('beds in 4 facings', async (world) => {
+        await ready(world, { red_bed: 1 });
+        const failed = [];
+        for (const facing of FACINGS) {
+            await world.command('/give @s red_bed 1');
+            const problem = await wrong(world, `red_bed[facing=${facing},part=foot]`);
+            if (problem) failed.push(problem);
+            else {
+                const [dx, dz] = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[facing];
+                assert.equal(world.block(6 + dx, 0, 6 + dz).getProperties().part, 'head', facing);
+            }
+            await world.fill(5, 0, 5, 7, 0, 7, 'air');
+            await sleep(300);
+        }
+        assert.deepEqual(failed, []);
+    }),
+
+    exact('torches, ladders and lanterns', async (world) => {
+        await ready(world, { torch: 16, soul_torch: 4, ladder: 8, lantern: 8 });
+        await each(world, ['torch', 'soul_torch']);
+        for (const cell of AROUND) await set(world, cell, 'stone');
+        await each(world, [...facings('wall_torch'), 'soul_wall_torch[facing=east]', ...facings('ladder'), 'lantern[hanging=false]']);
+        await set(world, [6, 2, 6], 'stone');
+        await each(world, ['lantern[hanging=true]'], { cell: [6, 1, 6] });
+    }),
+
+    exact('furnaces, chests and workplaces in 4 facings', async (world) => {
+        const names = ['furnace', 'chest', 'blast_furnace', 'ender_chest', 'lectern', 'stonecutter', 'loom', 'white_glazed_terracotta',
+            'carved_pumpkin', 'anvil'];
+        await ready(world, { iron_pickaxe: 1, ...Object.fromEntries(names.map(name => [name, 4])) });
+        await each(world, names.flatMap(name => facings(name)));
+    }),
+
+    exact('campfires, gates, repeaters and hoppers', async (world) => {
+        await ready(world, { iron_pickaxe: 1, campfire: 8, oak_fence_gate: 8, repeater: 8, hopper: 8 });
+        await each(world, [...facings('campfire'), ...facings('oak_fence_gate'), ...facings('repeater')]);
+        for (const cell of AROUND) await set(world, cell, 'stone');
+        await each(world, facings('hopper', [...FACINGS, 'down']));
+    }),
+
+    exact('barrels, dispensers, pistons and observers in 6 directions', async (world) => {
+        const names = ['barrel', 'dispenser', 'dropper', 'piston', 'sticky_piston', 'observer'];
+        await ready(world, { iron_pickaxe: 1, ...Object.fromEntries(names.map(name => [name, 8])) });
+        // something below to click, so that only the look decides
+        await set(world, [6, 0, 6], 'stone');
+        await each(world, names.flatMap(name => facings(name, ALL_WAYS)), { cell: [6, 1, 6] });
+    }),
+
+    exact('end rods, lightning rods and shulker boxes out of each face', async (world) => {
+        await ready(world, { end_rod: 8, lightning_rod: 8, shulker_box: 6 });
+        const cell = [6, 1, 6];
+        for (const side of [[5, 1, 6], [7, 1, 6], [6, 1, 5], [6, 1, 7], [6, 0, 6], [6, 2, 6]]) await set(world, side, 'stone');
+        await each(world, ['end_rod', 'lightning_rod', 'shulker_box'].flatMap(name => facings(name, ALL_WAYS)), { cell });
+    }),
+
+    exact('levers and buttons on floor, wall and ceiling', async (world) => {
+        await ready(world, { iron_pickaxe: 1, lever: 16, stone_button: 16, grindstone: 16 });
+        const states = (name, face) => FACINGS.map(facing => `${name}[face=${face},facing=${facing}]`);
+        const names = ['lever', 'stone_button', 'grindstone'];
+        await each(world, names.flatMap(name => states(name, 'floor')));
+        for (const cell of [[5, 1, 6], [7, 1, 6], [6, 1, 5], [6, 1, 7]]) await set(world, cell, 'stone');
+        await each(world, names.flatMap(name => states(name, 'wall')), { cell: [6, 1, 6] });
+        await set(world, [6, 2, 6], 'stone');
+        await each(world, names.flatMap(name => states(name, 'ceiling')), { cell: [6, 1, 6] });
+    }),
+
+    exact('fences, panes and walls connect, carpets, plates and tall flowers sit', async (world) => {
+        await ready(world, { oak_fence: 2, glass_pane: 2, cobblestone_wall: 2, glass: 1, white_carpet: 1, stone_pressure_plate: 1, sunflower: 1 });
+        await set(world, [7, 0, 6], 'stone');
+        await each(world, ['oak_fence', 'glass_pane', 'cobblestone_wall'], {
+            check: (name) => {
+                const east = String(world.block(...SPOT).getProperties().east);
+                return ['true', 'low', 'tall'].includes(east) ? null : `${name}: not connected, east is ${east}`;
+            },
+        });
+        await each(world, ['glass', 'white_carpet', 'stone_pressure_plate']);
+        await set(world, [6, -1, 6], 'dirt');
+        await each(world, ['sunflower[half=lower]'], { clear: [SPOT, [6, 1, 6]] });
+    }),
+
+    exact('a wrong result is broken, picked up and placed again', async (world) => {
+        await ready(world, { oak_stairs: 2 });
+        const result = await backwards(world, 'oak_stairs[facing=east,half=bottom]');
+        assert.ok(result.ok, result.sentence);
+        assert.ok(result.tries >= 2, result.sentence);
+        assert.equal(world.block(...SPOT).getProperties().facing, 'east');
+        await waitFor(() => world.count('oak_stairs') === 1, 3000, 'one stair to be used and no more');
+    }),
+
+    // a campfire drops charcoal, so the wrong one does not come back and the next takes another
+    exact('a wrong result that drops something else is paid for and said', async (world) => {
+        await ready(world, { campfire: 3 });
+        const result = await backwards(world, 'campfire[facing=east]');
+        assert.ok(result.ok, result.sentence);
+        assert.match(result.sentence, /A wrong try cost \d campfire/);
+        assert.equal(world.block(...SPOT).getProperties().facing, 'east');
+    }),
+
+    exact('a wrong stone block comes back with a pickaxe, and is left and said without one', async (world) => {
+        await ready(world, { furnace: 2 });
+        const left = await backwards(world, 'furnace[facing=east]');
+        assert.equal(left.ok, false);
+        assert.match(left.sentence, /came out as furnace\[facing=west\], and I have no tool that gets furnace back/);
+        assert.equal(left.placed, 'furnace[facing=west]');
+        await world.fill(...SPOT, ...SPOT, 'air');
+        await world.give('iron_pickaxe');
+        const redone = await backwards(world, 'furnace[facing=east]');
+        assert.ok(redone.ok, redone.sentence);
+        await waitFor(() => world.count('furnace') === 0, 3000, 'the wrong furnace to be used again');
+    }),
+
+    exact('what is there already is left, what is in the way only goes when asked', async (world) => {
+        const { bot, at, block } = world;
+        await ready(world, { oak_stairs: 2 });
+        await set(world, SPOT, 'dirt');
+        const kept = await placeExact(bot, at(...SPOT), 'oak_stairs[facing=east,half=bottom]');
+        assert.equal(kept.ok, false);
+        assert.match(kept.sentence, /dirt is there; say replace/);
+        assert.equal(block(...SPOT).name, 'dirt');
+        const replaced = await placeExact(bot, at(...SPOT), 'oak_stairs[facing=east,half=bottom]', { replace: true });
+        assert.ok(replaced.ok, replaced.sentence);
+        assert.match(replaced.sentence, /^Placed oak_stairs\[facing=east,half=bottom\] at \(-?\d+, \d+, -?\d+\)\.$/);
+        const again = await placeExact(bot, at(...SPOT), 'oak_stairs[facing=east,half=bottom]');
+        assert.ok(again.ok);
+        assert.equal(again.tries, 0);
+        assert.match(again.sentence, /is already there/);
+    }),
+
+    exact('nothing to click, no item and a block a click would open', async (world) => {
+        const { bot, at, block } = world;
+        await ready(world, { oak_planks: 1 });
+        const air = await placeExact(bot, at(6, 3, 6), 'oak_planks');
+        assert.equal(air.ok, false);
+        assert.match(air.sentence, /nothing to place it against; it needs a block below/);
+        const none = await placeExact(bot, at(...SPOT), 'oak_door[facing=north]');
+        assert.match(none.sentence, /I have no oak_door/);
+        await set(world, SPOT, 'chest');
+        assert.equal(await wrong(world, 'oak_planks', [6, 1, 6]), null);
+        assert.equal(bot.currentWindow, null);
+        assert.equal(block(...SPOT).name, 'chest');
+    }),
+
+    exact('it walks to within reach, and out of the cell it is to fill', async (world) => {
+        await ready(world, { oak_stairs: 2 }, [1, 0, 1]);
+        assert.equal(await wrong(world, 'oak_stairs[facing=west,half=bottom]', [12, 0, 12]), null);
+        await world.teleport(...SPOT);
+        assert.equal(await wrong(world, 'oak_stairs[facing=south,half=bottom]'), null);
+    }),
+
+    exact('a protected zone is refused with the guard\'s sentence', async (world) => {
+        const { bot, at, block } = world;
+        let zones = [];
+        installGuard(bot, () => zones);
+        await ready(world, { oak_stairs: 2 });
+        await set(world, [6, 0, 8], 'dirt');
+        const corner = (p) => [p.x, p.y, p.z];
+        zones = [{ name: 'home', kind: 'protected', dimension: bot.game.dimension, box: [corner(at(5, 0, 5)), corner(at(8, 3, 9))] }];
+        try {
+            for (const [cell, options] of [[SPOT, {}], [[6, 0, 8], { replace: true }]]) {
+                const refused = await placeExact(bot, at(...cell), 'oak_stairs[facing=east,half=bottom]', options);
+                assert.equal(refused.ok, false);
+                assert.match(refused.sentence, /Refused: .* is inside the protected zone "home"/);
+            }
+            assert.equal(block(...SPOT).name, 'air');
+            assert.equal(block(6, 0, 8).name, 'dirt');
+        } finally {
+            zones = [];
+        }
+    }),
+
+    exact('in cheat mode the state is set and read back', async (world) => {
+        const { bot, block } = world;
+        bot.modes.setOn('cheat', true);
+        try {
+            assert.equal(await wrong(world, 'oak_door[facing=east,half=lower,hinge=right]', SPOT, { tries: 0 }), null);
+            assert.equal(block(6, 1, 6).getProperties().half, 'upper');
+            assert.equal(await wrong(world, 'red_bed[facing=east,part=foot]', [6, 0, 9], { tries: 0 }), null);
+            assert.equal(block(7, 0, 9).getProperties().part, 'head');
+        } finally {
+            bot.modes.setOn('cheat', false);
+        }
+    }),
+];
