@@ -1,6 +1,13 @@
 {
-    "name": "mindcraft",
+    "name": "mindcraft-jarvis",
+    "version": "0.1.0",
+    "description": "A personal fork of Mindcraft that runs one reliable Minecraft helper bot with long-term memory on a local model.",
+    "private": true,
+    "license": "MIT",
     "type": "module",
+    "engines": {
+        "node": ">=22.5"
+    },
     "dependencies": {
         "@anthropic-ai/sdk": "^1.8.0",
         "@cerebras/cerebras_cloud_sdk": "^1.46.0",
@@ -45,6 +52,8 @@
         "test": "node --test \"tests/unit/*.test.js\"",
         "test:agent": "node tests/agent/run.js",
         "test:all": "node --test \"tests/unit/*.test.js\" && node tests/agent/run.js",
+        "lint:fork": "files=\"$(tools/fork-files.sh)\" && printf '%s' \"$files\" | xargs -r -d '\\n' npx eslint",
+        "check": "npm test && npm run lint:fork",
         "challenge": "node tests/challenges/courses/run.js",
         "reinstall": "npm run clean:modules && npm install",
         "clean:modules": "node -e \"const fs=require('fs');const p=require('path');['node_modules','package-lock.json'].forEach(f=>{if(fs.existsSync(f)){if(fs.lstatSync(f).isDirectory()){fs.rmSync(f,{recursive:true,force:true});}else{fs.unlinkSync(f);}}});\""

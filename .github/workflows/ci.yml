@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # what the native modules need, as in the Dockerfile
+      # what the native modules need to build and run
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -30,7 +30,5 @@ jobs:
             libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev \
             libxi-dev libxinerama-dev libxrandr-dev
       - run: npm ci
-      - run: npm test
-      - name: Lint the fork's own files
-        shell: bash
-        run: tools/fork-files.sh | xargs -r -d '\n' npx eslint
+      - name: Test and lint
+        run: npm run check

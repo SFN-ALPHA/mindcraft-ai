@@ -1,7 +1,0 @@
-{
-    "name": "gpt",
-
-    "model": {
-        "model": "openrouter/~openai/gpt-astra-latest"
-    }
-}

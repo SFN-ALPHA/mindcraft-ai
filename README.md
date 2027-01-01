@@ -4,7 +4,7 @@ This is a fork of [Mindcraft](https://github.com/mindcraft-bots/mindcraft) (`v0.
 
 Upstream is built for experiments: start a bot, give it a goal, watch what it does. This fork is built for one bot, called Jarvis, that lives on a private family survival server for months. He runs on a local model, does chores, and is meant to remember the world he works in and the people he works for.
 
-For installing and configuring Mindcraft in general (models, profiles, settings), see [upstream's README](https://github.com/mindcraft-bots/mindcraft/blob/v0.2.0/README.md). This page covers what the fork changes.
+For installing and configuring Mindcraft in general (models, profiles, settings), see [upstream's README](https://github.com/mindcraft-bots/mindcraft/blob/v0.2.0/README.md). This page covers what the fork changes; upstream's example profiles for other model providers are not kept here, so take them from upstream.
 
 > [!CAUTION]
 > Mindcraft can let a language model write and run code on your computer. Code generation is off by default; leave it off on any server you do not fully control. This fork is a personal project under active development: expect things to change.
@@ -82,10 +82,12 @@ None of them needs a language model or an API key.
 
 | What | Count | Run with |
 | --- | --- | --- |
-| Unit tests | 301 | `npm test` |
+| Unit tests | 305 | `npm test` |
 | In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 70 scenarios | `npm run test:agent` |
 
 The in-world tests need operator rights and build in the world. Run them only against a throwaway server, never a world you care about. `tools/remote-test.sh` runs either suite on a separate test machine; see the comments at its top.
+
+`npm run check` runs the unit tests and lints the fork's own files; `tools/check.sh` does both on the test machine and adds shellcheck (`--in-world` adds the in-world suites).
 
 ## Getting started
 

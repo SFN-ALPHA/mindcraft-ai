@@ -1,7 +1,0 @@
-{
-    "name": "claude",
-
-    "model": "anthropic/fable",
-
-    "embedding": "openrouter"
-}
