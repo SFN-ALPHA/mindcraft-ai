@@ -521,13 +521,123 @@ test('a death reaches the model without the weapon\'s name', async (t) => {
     assert.match(told[1][1], /final message: 'Helper was slain by a creature with a name of its own'/, 'a name tag of one word is not a player');
 });
 
-test('answers are whispered to the owner and to guests in the game', async () => {
+// an owner and two guests, all in the game
+async function withGuests() {
     const agent = await makeAgent();
     agent.access.allow('Alex');
-    agent.access.allow('Bo');
+    agent.access.allow('Sam');
+    agent.bot.players = { Steve: {}, Alex: {}, Sam: {} };
+    return agent;
+}
+// what has been whispered, as [to, message], since the last call
+const sentNow = async (agent) => {
+    await sleep(5); // a reply is sent without being waited for
+    return agent.bot.whispers.splice(0);
+};
+const toldTo = async (agent) => (await sentNow(agent)).map(([to]) => to);
+const notice = (count) => `I will take requests from you for ${count} minutes: questions, chores and items.`;
+
+test('an owner\'s answer is not whispered to a guest, whoever another turn has since made the speaker', async () => {
+    const agent = await withGuests();
+    agent.script = [() => { agent.current_speaker = 'Alex'; agent.current_turn = null; return 'You are at the base.'; }];
+    await agent.handleMessage('Steve', 'where am I?');
+    assert.deepEqual(await sentNow(agent), [['Steve', 'You are at the base.']]);
+});
+
+test('a guest\'s answer is whispered to that guest and the owner, and to no other guest', async () => {
+    const agent = await withGuests();
+    agent.script = ['I am here.'];
+    await agent.respondFunc('Alex', 'are you there?');
+    await until(() => agent.bot.whispers.length >= 2, 'the answer');
+    assert.deepEqual(await sentNow(agent), [['Steve', 'I am here.'], ['Alex', 'I am here.']]);
+});
+
+test('what the bot says on its own turn, or unasked, is whispered to the owner only', async () => {
+    const agent = await withGuests();
+    agent.script = ['I am hungry.'];
+    await agent.handleMessage('system', 'a step of the goal');
+    assert.deepEqual(await sentNow(agent), [['Steve', 'I am hungry.']]);
+    await agent.openChat('Picking up items!');
+    assert.deepEqual(await sentNow(agent), [['Steve', 'Picking up items!']]);
+    // a command from one who is nobody here, as a guest revoked since is: only the owner is sent the refusal
+    await agent.handleMessage('Mallory', '!whoCanTalk');
+    assert.deepEqual(await toldTo(agent), ['Steve']);
+});
+
+test('a typed command is answered to who typed it and the owner, and one from the page to the owner', async () => {
+    const agent = await withGuests();
+    await agent.handleMessage('Alex', '!whoCanTalk');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Alex', 'Steve', 'Alex'], 'that it was used, and its result');
+    await agent.handleMessage('Alex', '!remember("x")');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Alex'], 'a refusal');
+    await agent.handleMessage('Alex', '!noSuchCommand');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Alex']);
+    await typed(agent, 'Steve', 'whoCanTalk');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Steve']);
+    await page(agent, 'whoCanTalk');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Steve']);
+    // the page may send any name as its own, a guest's too
+    await agent.runUserCommand('Alex', buildCommand('whoCanTalk', {}), null, { operator: true });
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Steve']);
+});
+
+test('a guest revoked while their answer is written does not get it', async () => {
+    const agent = await withGuests();
+    agent.script = [async () => { await agent.access.revoke('Alex'); return 'It is in the chest.'; }];
+    await agent.handleMessage('Alex', 'where is it?');
+    assert.deepEqual(await toldTo(agent), ['Steve']);
+});
+
+test('a guest is whispered under the name the game lists, and not at all when not in the game', async () => {
+    const agent = await makeAgent();
+    agent.access.allow('alex');
+    agent.script = ['Hello.'];
+    await agent.handleMessage('alex', 'hi');
+    assert.deepEqual(await toldTo(agent), ['Steve']);
     agent.bot.players = { Alex: {} };
-    await agent.openChat('hello');
-    assert.deepEqual(agent.bot.whispers, [['Steve', 'hello'], ['Alex', 'hello']]);
+    agent.script = ['Hello.'];
+    await agent.handleMessage('alex', 'hi');
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Alex']);
+});
+
+test('a new guest is told in a fixed sentence that they were let in, and again when their time is changed', async () => {
+    const agent = await makeAgent();
+    agent.bot.players = { Alex: {} };
+    agent.script = [commandBlock('allowUser', { name: 'Alex', minutes: 10 }), 'Alex may come in.'];
+    await agent.handleMessage('Steve', 'let Alex ask you things for 10 minutes');
+    assert.deepEqual(await sentNow(agent), [['Alex', notice(10)], ['Steve', 'Alex may come in.']]);
+    assert.ok(!agent.turns.some(([, content]) => content.includes('I will take requests')), 'it is not in the conversation');
+    await typed(agent, 'Steve', 'allowUser', { name: 'Alex', minutes: 20 });
+    const again = await sentNow(agent);
+    assert.deepEqual(again.filter(([to]) => to === 'Alex'), [['Alex', notice(20)]]);
+    await typed(agent, 'Steve', 'revokeUser', { name: 'Alex' });
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Steve'], 'nothing on revoke');
+    // one who is not in the game is not whispered
+    await typed(agent, 'Steve', 'allowUser', { name: 'Sam' });
+    assert.deepEqual(await toldTo(agent), ['Steve', 'Steve']);
+});
+
+test('a grant whose new guest cannot be whispered is answered as usual', async () => {
+    const agent = await makeAgent();
+    agent.bot.players = { Alex: {} };
+    agent.bot.whisper = (to, message) => {
+        if (to === 'Alex') throw new Error('gone');
+        agent.bot.whispers.push([to, message]);
+    };
+    assert.match(await typed(agent, 'Steve', 'allowUser', { name: 'Alex' }), /^Alex is a guest for 60 minutes/);
+    assert.ok(agent.access.hears('Alex'));
+});
+
+test('with access control off, a reply is said in open chat as before', async () => {
+    const agent = await withGuests();
+    setSettings({ only_chat_with: [], language: 'en', max_commands: -1, show_command_syntax: 'none', chat_ingame: true });
+    const chat = [];
+    agent.bot.chat = (message) => chat.push(message);
+    agent.script = ['Hello.'];
+    await agent.handleMessage('Alex', 'hi');
+    assert.match(await typed(agent, 'Steve', 'allowUser', { name: 'Alex' }), /^Access control is off/);
+    await sleep(5);
+    assert.deepEqual([chat[0], agent.bot.whispers], ['Hello.', []]);
 });
 
 test('a grant that runs out stops what the guest has running', async () => {

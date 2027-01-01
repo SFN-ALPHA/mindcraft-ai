@@ -36,6 +36,23 @@ While a guest's action runs, the bot only walks: no path step, and no skill, dig
 
 Of the commands a guest types, one a second is taken and the others are dropped without an answer, and a guest has two actions under way at most. Commands in quick succession read as a loop to the bot, which ends its process. Nothing from long-term memory, pinned memories included, is put in the prompt of a guest's turn, or of a turn held by a guest (below).
 
+## Who hears a reply
+
+**A guest hears only what answers them. The owners hear everything.** With owners named, every reply is whispered, and who gets it goes by who it answers, never by anything the model wrote.
+
+| A reply to | Is whispered to |
+| --- | --- |
+| an owner's turn or command | the owners |
+| a guest's turn or command | the owners and that guest |
+| the bot's own turn, a command picked in the page, or anything said unasked (what a mode narrates, that a goal stopped) | the owners |
+| anyone else: a stranger, another bot, a guest revoked or timed out since | the owners |
+
+Who is whispered is decided as the reply is sent, so a guest revoked while their answer was being written does not get it. A guest is whispered under the spelling of their name that the game lists, and only while in the game.
+
+A new guest would not hear the result of the command that let them in, so `!allowUser` whispers them one fixed sentence: "I will take requests from you for 10 minutes: questions, chores and items." A second grant sends it again with the new time. It is not part of the conversation, and it is not translated. Nothing is sent on revoke or when the time runs out.
+
+With access control off, replies go to open chat as upstream.
+
 ## Where each rule is enforced
 
 | Rule | Where |
@@ -49,7 +66,7 @@ Of the commands a guest types, one a second is taken and the others are dropped 
 | No way dug or built on a guest's errand | `guard.js` (`walksOnly`), asked by the path search and by `skills.js` |
 | Typed commands, one a second | `respondFunc` in `agent.js`, `Access.takesCommand` |
 | Long-term memory | `AgentMemory.recallFor` (`Access.mayRecall`) and `sourceFor` |
-| Replies are whispered to owners and to guests in the game | `openChat`, `Access.listeners` |
+| Who hears a reply | `openChat` and `Access.audience`, by the source `routeResponse` passes on; `runUserCommand` passes none for the page's command |
 | A command from the MindServer page has an owner's rights | `mindserver_proxy.js` |
 | A death message carries no weapon's name, and no name somebody chose but that of a player in the game | `death.js` |
 
@@ -129,7 +146,7 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 **What a guest can see**
 
 - The owner's earlier messages, the results of an owner's `!recall` and the rolling summary are in the shared history. They are in a guest's prompt and can come out in an answer to a guest.
-- Guests see every reply while their grant lasts, including answers to the owner.
+- A guest is whispered only the answers to them, but an answer is written from the shared history, so it can repeat what the owner was told. A guest who speaks while an owner's command is running can be the one whose turn answers the owner's question.
 
 **What a guest can still affect**
 
@@ -154,6 +171,7 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 
 **Where it is strict**
 
+- A guest does not hear what the bot says on its own, even about their chore: that a mode cut it short, or what the bot answers when it takes it up again.
 - The owner's untyped message waits for a guest's answer to finish, even after a revoke.
 - The owner says an order again if a turn that did not start with it gets to it more than two minutes later.
 - One mention gives one grant. A model that gave the wrong number of minutes cannot correct it until the owner names the player again, and one message cannot both end a grant and renew it.
@@ -170,6 +188,6 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 - The limit on typed commands is for each guest by itself: six or more typing in the same instant could still read as a loop.
 - The bot's own rescues still dig and build on a guest's errand: out of a block it is buried in, and in the modes that save its life or free it when stuck.
 - A guest's command, like anyone's, ends a mode that saves the bot's life after waiting some seconds for it.
-- Replies are whispered to each listener with no length cap; several guests online and a long answer could trip a server's spam limit.
+- Replies are whispered to each listener with no length cap; a long answer could trip a server's spam limit.
 - What the model reads from the world (player names, sign text, command results) is not a request, but a model may take it for one.
 - The sender is still read from the chat line: a chat plugin or server message that begins like one would be believed. This rests on the server using online mode.

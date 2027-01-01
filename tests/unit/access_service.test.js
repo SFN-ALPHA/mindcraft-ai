@@ -206,13 +206,33 @@ test('allowUser and revokeUser run on an owner\'s turn only', async t => {
     assert.deepEqual(access.guests().map(guest => guest.name), ['Alex']);
 });
 
-test('answers go to the owners, and to the guests who are in the game', t => {
-    const { agent, access } = setup(t, { owners: ['Steve', 'Sam'] });
-    access.allow('alex');
+test('a reply goes to the owners, and to the guest it answers while they are one and in the game', async t => {
+    const owners = ['Steve', 'Sam'];
+    const { agent, access, clock } = setup(t, { owners });
+    access.allow('alex', 5);
     access.allow('Bo');
-    assert.deepEqual(access.listeners(), ['Steve', 'Sam']);
-    agent.bot.players = { Alex: {}, Mallory: {} };
-    assert.deepEqual(access.listeners(), ['Steve', 'Sam', 'Alex']);
+    assert.deepEqual(access.audience('Alex'), owners, 'not in the game');
+    agent.bot.players = { Alex: {}, Bo: {}, Mallory: {} };
+    assert.deepEqual(access.audience('alex'), [...owners, 'Alex'], 'under the spelling the game lists');
+    for (const source of ['Steve', 'sam', 'Helper', 'system', null, undefined, 'Mallory'])
+        assert.deepEqual(access.audience(source), owners, String(source));
+    clock.now += 5 * MINUTE;
+    assert.deepEqual(access.audience('Alex'), owners, 'their time has run out');
+    assert.deepEqual(access.audience('Bo'), [...owners, 'Bo']);
+    await access.revoke('Bo');
+    assert.deepEqual(access.audience('Bo'), owners, 'revoked');
+});
+
+test('a new guest is let in whether or not they can be told so', async t => {
+    const { agent } = setup(t);
+    const whispers = [];
+    agent.bot = { players: { Alex: {} }, whisper: (to, message) => whispers.push([to, message]) };
+    assert.match(await run(agent, '!allowUser("alex", 1)'), /^alex is a guest for 1 minute:/);
+    assert.deepEqual(whispers, [['Alex', 'I will take requests from you for 1 minute: questions, chores and items.']]);
+    agent.bot.whisper = () => { throw new Error('gone'); };
+    assert.match(await run(agent, '!allowUser("Alex", 2)'), /^Alex is a guest for 2 minutes:/);
+    delete agent.bot;
+    assert.match(await run(agent, '!allowUser("Alex", 3)'), /^Alex is a guest for 3 minutes:/);
 });
 
 test('gap 1: when a guest\'s answer is done, an owner goes before a guest who was waiting longer', async t => {

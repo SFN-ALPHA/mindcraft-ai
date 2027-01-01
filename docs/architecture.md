@@ -88,7 +88,7 @@ The model runs a command by ending its reply with a code block labelled `command
 
 The result is added to history as a `system` turn and the model is asked again. The loop ends on a reply without a command, on a command that returns nothing, or on the `max_commands` limit.
 
-The reply goes out through `routeResponse` and `openChat`: as whispers to the `only_chat_with` players if that list is set, otherwise as open chat.
+The reply goes out through `routeResponse` and `openChat`: as whispers to the `only_chat_with` players if that list is set, and to a guest only when it answers them; otherwise as open chat.
 
 ### Skills
 
@@ -107,7 +107,7 @@ The reply goes out through `routeResponse` and `openChat`: as whispers to the `o
 | Upstream file | What the hook does | Calls into |
 | --- | --- | --- |
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
-| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers answers to guests too; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
+| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
 | `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
 | `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/fork/base/guard.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |

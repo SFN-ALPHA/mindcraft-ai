@@ -31,6 +31,8 @@ export const accessCommands = [
             if (refused) return refused;
             const done = access.allow(name.trim(), time);
             if (!done.ok) return `Could not let ${name} in: ${done.error}`;
+            // a guest hears only what answers them, so not the result of this command
+            access.tell(done.name, `I will take requests from you for ${minutes(done.minutes)}: questions, chores and items.`);
             return `${done.name} is a guest for ${minutes(done.minutes)}: I answer them and do chores for them, but nothing that changes the base or me.`;
         })
     },

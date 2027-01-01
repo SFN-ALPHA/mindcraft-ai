@@ -77,6 +77,39 @@ export const tests = [
         }
     },
     {
+        name: 'access: a guest is told they were let in, and hears their own answers and none of the owner\'s',
+        rules: () => [
+            { match: 'what is in the book', respond: 'The book holds the plans.' },
+            { match: 'are you there', respond: 'I am here.' },
+        ],
+        run: async ({ agent, bot }) => {
+            agent.command('!revokeUser("Alex")');
+            await agent.expectOutput(/Alex (is no longer|is not) a guest/);
+            const alex = await joinAs('Alex');
+            // the test bot is an owner, so what it is whispered is what an owner hears
+            const owner_heard = [];
+            const hear = (from, message) => owner_heard.push(message);
+            bot.on('whisper', hear);
+            const heard = (lines, pattern) => waitFor(() => lines.find(line => pattern.test(line)), 20000, `a whisper of ${pattern}`);
+            try {
+                agent.command('!allowUser("Alex", 5)');
+                await heard(alex.heard, /I will take requests from you for 5 minutes/);
+                bot.whisper(agent.name, `what is in the book? ${agent.tag}`);
+                await heard(owner_heard, /holds the plans/);
+                // whispers arrive in the order they were sent, so the owner's answer would be here by now
+                alex.whisper(agent.name, `are you there? ${agent.tag}`);
+                await heard(alex.heard, /I am here/);
+                await heard(owner_heard, /I am here/);
+                assert.ok(!alex.heard.some(line => /holds the plans/.test(line)), `Alex heard: ${alex.heard.join(' | ')}`);
+            } finally {
+                bot.removeListener('whisper', hear);
+                agent.command('!revokeUser("Alex")');
+                await sleep(500);
+                alex.quit();
+            }
+        }
+    },
+    {
         name: 'access: a guest who speaks during the owner\'s task is answered, and gets none of the owner\'s rights',
         rules: () => [
             { match: 'mind the shop', respond: commandBlock('stay', { seconds: 8 }) },

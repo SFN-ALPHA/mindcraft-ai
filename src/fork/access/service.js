@@ -454,13 +454,30 @@ export class Access {
         return this.work.guest();
     }
 
-    /** Who an answer is whispered to: the owners, and the guests who are in the game. */
-    listeners() {
-        const online = Object.keys(this.agent.bot?.players ?? {});
-        const guests = (this.store?.list() ?? [])
-            .map(guest => online.find(name => nameKey(name) === nameKey(guest.name)))
-            .filter(Boolean);
-        return [...this.owners, ...guests];
+    /**
+     * Who a reply is whispered to: the owners, and with them the guest it answers, while they are one and in the game.
+     * Goes by the source the reply was made for: another turn may have taken current_speaker since.
+     * @param {string} [source] - who is being answered; none for what the bot says of itself.
+     * @returns {string[]}
+     */
+    audience(source) {
+        const guest = this.role(source) === 'guest' && this.listed(source);
+        return guest ? [...this.owners, guest] : [...this.owners];
+    }
+
+    // a player's name as the game lists it, if they are in it: a whisper under another spelling finds nobody
+    listed(name) {
+        return Object.keys(this.agent.bot?.players ?? {}).find(player => nameKey(player) === nameKey(name));
+    }
+
+    /** Whispers to a player, if they are in the game. A whisper that fails is only logged. */
+    tell(name, sentence) {
+        try {
+            const player = this.listed(name);
+            if (player) this.agent.bot.whisper(player, sentence);
+        } catch (err) {
+            this.log.warn(`Access: could not whisper to ${name}:`, err);
+        }
     }
 
     allow(name, minutes = DEFAULT_MINUTES) {

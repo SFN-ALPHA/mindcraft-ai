@@ -417,8 +417,10 @@ export class Agent {
      * @returns {Promise<string | undefined>} what the command reported.
      */
     async runUserCommand(source, command, message = null, { operator = false } = {}) { // fork: operator
+        // fork: the page's command is answered to the owners, whatever name it came under
+        const reply_to = operator ? null : source;
         if (command.error) {
-            this.routeResponse(source, command.error);
+            this.routeResponse(reply_to, command.error); // fork: reply_to
             return command.error;
         }
         // fork: a command picked in the page is the operator's. One given directly has no turn to be held back
@@ -430,10 +432,10 @@ export class Agent {
         if (this.access?.check(command)) {
             this.bot.modes.behavior_log += `${source} tried ${command.commandName.substring(1)} and was refused.\n`;
             const refused = await executeCommand(this, command);
-            this.routeResponse(source, refused);
+            this.routeResponse(reply_to, refused); // fork: reply_to
             return refused;
         }
-        this.routeResponse(source, `*${source} used ${command.commandName.substring(1)}*`);
+        this.routeResponse(reply_to, `*${source} used ${command.commandName.substring(1)}*`); // fork: reply_to
         // the model does not see a command someone else runs on it. It is told with its next prompt, in the recent
         // behaviors log, or it would not know why it is standing still or has stopped talking
         // fork: a guest's arguments are their own text, and the model reads this log on other people's turns
@@ -447,13 +449,14 @@ export class Agent {
         this.current_turn = turn; // fork
         const result = await executeCommand(this, command);
         if (result)
-            this.routeResponse(source, result);
+            this.routeResponse(reply_to, result); // fork: reply_to
         return result;
     }
 
     /**
      * Says what the bot answered in the game chat.
-     * @param {string} to_player - who it answers. Not used: every answer goes to open chat.
+     * @param {string} to_player - who it answers. In open chat everyone reads it; with only_chat_with set, it says who
+     *     it is whispered to.
      * @param {string} message - what the bot said.
      * @param {Object} command - the command it used, if any, shown after the message as settings.show_command_syntax says.
      */
@@ -466,22 +469,23 @@ export class Agent {
             command_text = `*used ${command.commandName.substring(1)}*`;
 
         if (message || command_text)
-            this.openChat(message, command_text);
+            this.openChat(message, command_text, to_player); // fork: to_player
     }
 
     /**
      * Says something in the game chat.
      * @param {string} message - translated to the chat language.
      * @param {string} untranslated - added after the message as it is, like the command used.
+     * @param {string} [to_player] - who it answers, if anyone.
      */
-    async openChat(message, untranslated='') {
+    async openChat(message, untranslated='', to_player) { // fork: to_player
         let to_translate = message;
         message = [(await handleTranslation(to_translate)).trim(), untranslated].filter(s => s).join(' ');
         // newlines are interpreted as separate chats, which triggers spam filters. replace them with spaces
         message = message.replaceAll('\n', ' ');
 
         if (settings.only_chat_with.length > 0) {
-            for (let username of this.access?.listeners() ?? settings.only_chat_with) { // fork: guests in the game too
+            for (let username of this.access?.audience(to_player) ?? settings.only_chat_with) { // fork: a guest hears only their own answers
                 this.bot.whisper(username, message);
             }
             sendOutputToServer(this.name, message);
