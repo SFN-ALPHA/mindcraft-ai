@@ -1,6 +1,7 @@
 // What the registry holds, said in short and regular lines for the model to reason over.
 
 import { normalize, spoken } from './labels.js';
+import { saidLabel, wordOf } from './meaning.js';
 import { chestsFor, number } from './plans.js';
 
 export const REPORT_CHARS = 1500;
@@ -8,7 +9,7 @@ const MOST_NAMED = 8; // entries of one flag line, so that the flags can't crowd
 
 const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const inOrder = (chests) => [...chests].sort((a, b) => number(a.id) - number(b.id));
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const some = (entries) => entries.length > MOST_NAMED
     ? `${entries.slice(0, MOST_NAMED).join(', ')}, and ${entries.length - MOST_NAMED} more`
     : entries.join(', ');
@@ -21,14 +22,17 @@ export function age(ms) {
     return plural(Math.floor(minutes / (24 * 60)), 'day');
 }
 
-// a sign is written by a player, so a label that names nothing is quoted as such
-function labelled(view, chest) {
-    if (!chest.label) return 'unlabelled';
-    const { item, category } = view.catalog.parse(chest.label);
-    return item || category ? spoken(item ?? category) : JSON.stringify(chest.label);
-}
+const named = (view, chest) => `${chest.id} (${saidLabel(view, chest)})`;
 
-const named = (view, chest) => `${chest.id} (${labelled(view, chest)})`;
+/** Lines up to a length, then a line saying how many were left out; `foot` is kept whatever is cut. */
+export function capLines(lines, { limit, more, foot = null }) {
+    const write = (kept) => [...lines.slice(0, kept), kept < lines.length && more(lines.length - kept), foot]
+        .filter(Boolean).join('\n');
+    let kept = lines.length;
+    let text = write(kept);
+    while (text.length > limit && kept > 0) text = write(--kept);
+    return text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 3))}...`;
+}
 
 // rows are [name, count] in the order shown; over the limit the largest go first, since what is short matters most
 function capped(head, rows, limit) {
@@ -69,16 +73,16 @@ export function reportText(view, { now, targets, byCategory = false, filter, lim
     note('Changed since counted', counted.filter(chest => view.stock[chest.id].stale).map(chest => chest.id));
     if (counted.length > 0) note('Never counted', here.filter(chest => !view.stock[chest.id]).map(chest => chest.id));
     note('Not found at the last scan and left out', chests.filter(chest => chest.missing).map(chest => chest.id));
-    note('Labels I can\'t read', here.filter(chest => {
-        const { item, category } = catalog.parse(chest.label ?? '');
-        return chest.label && !item && !category;
-    }).map(chest => named(view, chest)));
+    note('Labels I can\'t read', here.filter(chest => chest.label && !wordOf(view.meaning(chest))
+        && !view.meaning(chest).frame).map(chest => named(view, chest)));
+    note('Frames I can\'t make out', counted.filter(chest => view.meaning(chest).unclear)
+        .map(chest => `${chest.id} (${view.meaning(chest).frame})`));
 
     const totals = new Map();
     const wrong = [];
     for (const chest of counted) {
-        const label = chest.label && catalog.parse(chest.label);
-        const readable = !!label && !!(label.item || label.category);
+        const label = view.meaning(chest);
+        const readable = !!wordOf(label);
         for (const [item, count] of Object.entries(view.stock[chest.id].items).sort(([a], [b]) => byName(a, b))) {
             totals.set(item, (totals.get(item) ?? 0) + count);
             if (!readable || !wanted(item) || catalog.tier(label, item) !== null) continue;
@@ -120,7 +124,9 @@ export function chestText(view, chests, { now, limit = REPORT_CHARS }) {
         const stock = view.stock[chest.id];
         const kind = `${chest.positions.length === 2 ? 'double ' : ''}${spoken(chest.kind)}`;
         const where = `${chest.positions[0].join(' ')}${chest.dimension === 'overworld' ? '' : ` in ${chest.dimension}`}`;
-        const label = chest.label ? `labelled ${labelled(view, chest)} by ${chest.source}` : 'unlabelled';
+        const { frame, basis } = view.meaning(chest);
+        const by = !frame ? chest.source : `frame (${frame}${basis === 'owner' ? ', meaning told by the owner' : ''})`;
+        const label = chest.label ? `labelled ${saidLabel(view, chest)} by ${by}` : 'unlabelled';
         const head = [`${chest.id}: ${kind} at ${where}, ${label}.`];
         if (chest.missing) head.push('It was not found at the last scan.');
         if (!stock) head.push('It has not been counted yet.');

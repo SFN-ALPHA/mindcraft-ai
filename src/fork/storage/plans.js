@@ -1,8 +1,9 @@
-// The rules of storage: which chest an item goes to, what the bot keeps, where to fetch from, and what an
-// unlabelled chest looks like it is for. Nothing here changes the registry or touches the game.
-// `view` is { chests, stock, catalog, keep, stackSize }.
+// The rules of storage: which chest an item goes to, what the bot keeps and where to fetch from.
+// Nothing here changes the registry or touches the game.
+// `view` is { chests, stock, catalog, keep, stackSize, meaning }, the last saying what a chest's label means.
 
-import { MISC, fits } from './labels.js';
+import { fits } from './labels.js';
+import { byName } from './meaning.js';
 
 // what the bot holds on to when told to store everything; `count` is per item name
 export const DEFAULT_KEEP = Object.freeze([
@@ -20,7 +21,6 @@ export const DEFAULT_KEEP = Object.freeze([
 ].map(rule => Object.freeze({ ...rule, items: Object.freeze(rule.items) })));
 
 export const number = (id) => Number(id.slice(1));
-const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
 function distance(chest, from) {
     if (!from) return 0;
@@ -48,7 +48,7 @@ export function keepRule(view, item) {
 export function chestsFor(view, item, { from, space = view.stock } = {}) {
     return view.chests.flatMap(chest => {
         if (!chest.label || !reachable(chest, from)) return [];
-        const tier = view.catalog.tier(view.catalog.parse(chest.label), item);
+        const tier = view.catalog.tier(view.meaning(chest), item);
         if (tier === null) return [];
         const stock = space[chest.id];
         // after a change or before an audit the room is not known, so the chest is tried
@@ -61,7 +61,7 @@ export function chestsFor(view, item, { from, space = view.stock } = {}) {
 }
 
 // puts as much as fits in a chest, on the plan's own copy of its room
-function fill(stock, item, count, stack) {
+export function fill(stock, item, count, stack) {
     if (!stock || stock.stale) return count;
     const partial = stock.room[item] ?? 0;
     const taken = Math.min(count, partial + stock.free * stack);
@@ -181,33 +181,4 @@ export function fetchPlan(view, wants, { from } = {}) {
     const short = asked.filter(one => one.wanted === 'all' ? one.found === 0 : one.found < one.wanted)
         .map(({ name, wanted, found }) => ({ name, wanted, found }));
     return { visits, short, unknown };
-}
-
-/**
- * A label for each unlabelled chest that has been audited: the one item, or else the one category, that at least
- * `share` of what it holds falls under, or else misc. An empty chest gets none.
- * @returns [{ chest, positions, dimension, label, kind: 'item'|'category'|'misc'|'none', share, total }]
- */
-export function suggestLabels(view, { share = 0.7 } = {}) {
-    const most = (counts) => [...counts].sort(([a, m], [b, n]) => n - m || byName(a, b))[0];
-    return view.chests.filter(chest => !chest.label && !chest.missing && view.stock[chest.id])
-        .sort((a, b) => number(a.id) - number(b.id))
-        .map(chest => {
-            const items = Object.entries(view.stock[chest.id].items);
-            const total = items.reduce((sum, [, count]) => sum + count, 0);
-            const found = (label, kind, part) => ({ chest: chest.id, positions: chest.positions.map(p => [...p]),
-                dimension: chest.dimension, label, kind, share: total ? part / total : 0, total });
-            if (total === 0) return found(null, 'none', 0);
-            const [item, of_item] = most(items);
-            if (of_item >= share * total) return found(item, 'item', of_item);
-            const categories = new Map();
-            for (const [name, count] of items) {
-                const category = view.catalog.categoryOf(name);
-                categories.set(category, (categories.get(category) ?? 0) + count);
-            }
-            const [category, of_category] = most(categories);
-            if (of_category >= share * total && category !== MISC)
-                return found(category, 'category', of_category);
-            return found(MISC, 'misc', total);
-        });
 }

@@ -1,0 +1,9 @@
+{
+    "mining": ["stone", "ores"],
+    "farming": ["crops", "seeds", "food"],
+    "woodwork": ["wood", "plants"],
+    "combat": ["weapons", "armor", "mob drops"],
+    "equipment": ["tools", "weapons", "armor"],
+    "construction": ["building", "stone", "wood"],
+    "engineering": ["redstone", "ores"]
+}

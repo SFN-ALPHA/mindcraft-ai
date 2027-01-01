@@ -1,4 +1,4 @@
-// The storage registry: which chests there are, what their labels say, what was in them at the last audit, what the
+// The storage registry: which chests there are, what their signs or item frames say, what was in them at the last audit, what the
 // owner wants kept in stock and what the bot keeps on itself. One JSON file per world, beside the base book and with
 // its habits: the file may be edited by hand, so it is read again before every change, and one that can't be
 // understood is never written over. It touches neither the game nor a model.
@@ -9,28 +9,43 @@ import path from 'node:path';
 import agent_settings from '../../agent/settings.js';
 import { WORLD_NAME } from '../memory/service.js';
 import { Catalog, normalize, spoken } from './labels.js';
-import { DEFAULT_KEEP, fetchPlan, number, storePlan, suggestLabels } from './plans.js';
+import { frameItem, meaningOf, readFrame } from './meaning.js';
+import { auditPlan, movePlan, tidyPlan } from './moves.js';
+import { overviewText, sectionText, whereIsText } from './overview.js';
+import { suggestLabels, suggestText } from './patterns.js';
+import { DEFAULT_KEEP, fetchPlan, number, storePlan } from './plans.js';
 import { chestText, reportText } from './report.js';
+import { routeOf, sectionsOf } from './room.js';
 
-const VERSION = 1;
+// version 2 adds item frames. A file without them is still written as 1, which older releases can open
+const VERSIONS = [1, 2];
 // so that a confused model or a wild scan can't fill the disk
 const MAX_CHESTS = 500;
 const MAX_TARGETS = 200;
 const MAX_KEEP_RULES = 20;
 const LABEL_CHARS = 32;
+// some item names are longer than a sign's line
+const FRAME_CHARS = 64;
 const FARTHEST = 30_000_000;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const emptyRegistry = () => ({ next_id: 1, chests: [], stock: {}, targets: {}, keep: null, categories: {}, extra: {} });
+const emptyRegistry = () => ({ next_id: 1, chests: [], stock: {}, targets: {}, keep: null, categories: {}, themes: {},
+    extra: {} });
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 const copyStock = (stock) => stock ? { ...stock, items: { ...stock.items }, room: { ...stock.room } } : null;
 const copyKeep = (rules) => rules.map(rule => ({ ...rule, items: [...rule.items] }));
 
 // what a sign says, on one line and no longer than a sign could mean
-const cleanLabel = (text) => typeof text === 'string'
-    ? [...text.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim()].slice(0, LABEL_CHARS).join('').trim() || null
+const cleanLabel = (text, most = LABEL_CHARS) => typeof text === 'string'
+    ? [...text.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim()].slice(0, most).join('').trim() || null
     : null;
+const cleanFrame = (text) => {
+    const label = cleanLabel(text, FRAME_CHARS);
+    return label && frameItem(label);
+};
+const isNameLists = (lists) => isObject(lists)
+    && Object.values(lists).every(list => Array.isArray(list) && list.every(name => typeof name === 'string'));
 
 function checkCounts(counts, what) {
     if (!isObject(counts) || !Object.values(counts).every(isCount))
@@ -83,24 +98,31 @@ function checkKeep(rules) {
 function parseRegistry(json) {
     const data = JSON.parse(json);
     if (!isObject(data)) throw new Error('It does not hold a JSON object.');
-    if (data.version !== VERSION)
-        throw new Error(`Its version is ${JSON.stringify(data.version)}, and only ${VERSION} is known.`);
-    const { next_id = 1, chests = [], stock = {}, targets = {}, keep = null, categories = {}, ...extra } = data;
+    // a version 2 file is only ever written with its chests
+    if (!VERSIONS.includes(data.version) || (data.version === 2 && !Array.isArray(data.chests)))
+        throw new Error(`Its version is ${JSON.stringify(data.version)}, and only 1 and a whole 2 are known.`);
+    const { next_id = 1, chests = [], stock = {}, targets = {}, keep = null, categories = {}, themes = {},
+        ...extra } = data;
     delete extra.version;
     if (!isCount(next_id) || !Array.isArray(chests) || !isObject(stock) || !isObject(categories))
         throw new Error('"next_id" must be a number, "chests" a list, and "stock" and "categories" objects.');
-    if (!Object.values(categories).every(list => Array.isArray(list) && list.every(name => typeof name === 'string')))
-        throw new Error('Each of the "categories" must be a list of item names.');
+    if (!isNameLists(categories)) throw new Error('Each of the "categories" must be a list of item names.');
+    if (!isNameLists(themes)) throw new Error('Each of the "themes" must be a list of category names.');
 
-    const registry = { ...emptyRegistry(), next_id, categories, extra };
+    const registry = { ...emptyRegistry(), next_id, categories, themes, extra };
     registry.targets = checkCounts(targets, '"targets"');
     if (keep !== null) registry.keep = checkKeep(keep);
     const taken = new Set();
     for (const chest of chests) {
         const checked = { ...chest, ...checkContainer(chest) };
         if (!/^c[1-9]\d{0,8}$/.test(checked.id)) throw new Error('The id of a chest must be like c1.');
-        checked.label = cleanLabel(checked.label);
-        checked.source = checked.label ? (checked.source === 'sign' ? 'sign' : 'hand') : null;
+        const framed = checked.source === 'frame';
+        checked.label = framed ? cleanFrame(checked.label) : cleanLabel(checked.label);
+        checked.source = !checked.label ? null : framed || checked.source === 'sign' ? checked.source : 'hand';
+        checked.meaning = cleanLabel(checked.meaning, FRAME_CHARS);
+        if (checked.source !== 'frame' || !checked.meaning) delete checked.meaning;
+        if (checked.source !== 'frame' || !/^(item|category):[^:]{1,64}$/.test(checked.last_read))
+            delete checked.last_read;
         for (const key of [checked.id, ...spots(checked)]) {
             if (taken.has(key)) throw new Error(`Two chests have the id or position ${key}.`);
             taken.add(key);
@@ -132,9 +154,11 @@ const unusable = (file, err) =>
     `${file} can't be used and is left as it is until it is repaired (${err.message.replace(/\.$/, '')})`;
 
 // written beside the file and moved over it, so that a crash during a save leaves the old one whole
-function writeRegistry(file, { next_id, chests, stock, targets, keep, categories, extra }) {
-    const data = { version: VERSION, next_id, chests, stock, targets, ...(keep && { keep }),
-        ...(Object.keys(categories).length > 0 && { categories }), ...extra };
+function writeRegistry(file, { next_id, chests, stock, targets, keep, categories, themes, extra }) {
+    const version = chests.some(chest => chest.source === 'frame') ? 2 : 1;
+    const data = { version, next_id, chests, stock, targets, ...(keep && { keep }),
+        ...(Object.keys(categories).length > 0 && { categories }),
+        ...(Object.keys(themes).length > 0 && { themes }), ...extra };
     mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;
     const fd = openSync(temporary, 'w');
@@ -160,12 +184,12 @@ function chestsMatching(data, catalog, ref, dimension) {
     if (at) return there.filter(chest => chest.positions.some(p => p.every((n, i) => n === Math.floor(at[i]))));
     const byId = there.filter(chest => chest.id === String(ref).trim().toLowerCase());
     if (byId.length > 0) return byId;
-    const { item, category } = catalog.parse(ref);
+    const { item, category, theme } = catalog.parse(ref);
     return there.filter(chest => {
         if (!chest.label) return false;
-        const label = catalog.parse(chest.label);
+        const label = meaningOf(catalog, chest, data.stock[chest.id]);
         return (item && label.item === item) || (category && label.category === category)
-            || normalize(chest.label) === normalize(ref);
+            || (theme && label.theme === theme) || normalize(chest.label) === normalize(ref);
     });
 }
 
@@ -181,11 +205,24 @@ function oneChest(data, catalog, ref) {
     return found[0];
 }
 
+// what was read from a frame goes when the frame does
+const forget = (chest) => {
+    delete chest.meaning;
+    delete chest.last_read;
+};
+
+// keeps what a frame was last found to stand for, for when the chest is empty
+function remember(catalog, chest, stock) {
+    const read = chest.source === 'frame' && stock && readFrame(catalog, chest.label, stock.items);
+    if (read) chest.last_read = read;
+}
+
 // the entry two chests become when they are put together
 function merge(data, into, other) {
-    if (!into.label || (into.source !== 'hand' && other.source === 'hand')) {
-        into.label = other.label ?? into.label;
-        into.source = other.label ? other.source : into.source;
+    if (other.label && (!into.label || (into.source !== 'hand' && other.source === 'hand'))) {
+        forget(into);
+        for (const key of ['label', 'source', 'meaning', 'last_read'])
+            if (other[key] !== undefined) into[key] = other[key];
     }
     const mine = data.stock[into.id];
     const theirs = data.stock[other.id];
@@ -249,16 +286,24 @@ export class StorageRegistry {
     }
 
     catalogOf(data) {
-        if (this.cached?.categories === data.categories) return this.cached.catalog;
+        const { categories, themes } = data;
+        if (this.cached?.categories === categories && this.cached.themes === themes) return this.cached.catalog;
         const items = typeof this.items === 'function' ? this.items() : this.items;
-        const catalog = new Catalog(data.categories, items);
+        const catalog = new Catalog(categories, items, themes);
         // the game's items are not known before the bot has joined
-        if (catalog.items.size > 0) this.cached = { categories: data.categories, catalog };
+        if (catalog.items.size > 0) this.cached = { categories, themes, catalog };
         return catalog;
     }
 
     view(data = this.data) {
-        return { chests: data.chests, stock: data.stock, catalog: this.catalogOf(data),
+        const catalog = this.catalogOf(data);
+        const meanings = new Map();
+        const meaning = (chest) => {
+            if (!meanings.has(chest.id)) meanings.set(chest.id, meaningOf(catalog, chest, data.stock[chest.id]));
+            return meanings.get(chest.id);
+        };
+        return { chests: data.chests, stock: data.stock, catalog, meaning,
+            matching: (ref) => chestsMatching(data, catalog, ref),
             keep: data.keep ?? DEFAULT_KEEP, stackSize: (item) => this.stackSize(item) || 64 };
     }
 
@@ -311,19 +356,24 @@ export class StorageRegistry {
 
     /**
      * Takes on what a scan saw.
-     * @param found [{ positions, dimension, kind, label }], the label as the sign reads, or null
+     * @param found [{ positions, dimension, kind, label, source }], the label as the sign reads, or null; with
+     *   source 'frame' it is the name of the item in a frame on the chest
      * @param options zone: { box, dimension } that was looked through all over; chests in it that were not seen are
      *   marked missing, and stay until removeChests
      * @returns { added, updated, merged: [{ into, from }], vanished, unlabelled, unreadable }, lists of ids
      */
     recordScan(found, { zone } = {}) {
         return this.change((data, catalog) => {
-            const scanned = found.map(chest => ({ ...checkContainer(chest), label: cleanLabel(chest.label) }));
+            const scanned = found.map(chest => {
+                const framed = chest?.source === 'frame';
+                return { ...checkContainer(chest), framed,
+                    label: framed ? cleanFrame(chest.label) : cleanLabel(chest.label) };
+            });
             const all = scanned.flatMap(spots);
             if (new Set(all).size !== all.length) throw new Error('The scan gives one position to two chests.');
             const readable = (label) => {
-                const { item, category } = catalog.parse(label ?? '');
-                return !!(item || category);
+                const { item, category, theme } = catalog.parse(label ?? '');
+                return !!(item || category || theme);
             };
             const result = { added: [], updated: [], merged: [], vanished: [], unlabelled: [], unreadable: [] };
             const seen = new Set();
@@ -347,19 +397,32 @@ export class StorageRegistry {
                 if (resized && data.stock[chest.id]) data.stock[chest.id].stale = true;
                 // a sign wins, but one that names nothing does not undo a label given by hand. A sign that is gone
                 // takes its label with it, unless the chest has just changed shape
-                if (one.label && (readable(one.label) || chest.source !== 'hand')) {
+                // The owner's own word for a chest that gets a frame becomes what the frame means
+                if (one.label && one.framed) {
+                    if (chest.source !== 'frame' || chest.label !== one.label) {
+                        forget(chest);
+                        if (chest.source === 'hand') chest.meaning = chest.label;
+                    }
+                    chest.label = one.label;
+                    chest.source = 'frame';
+                } else if (one.label && (readable(one.label) || (chest.source !== 'hand' && !chest.meaning))) {
+                    forget(chest);
                     chest.label = one.label;
                     chest.source = 'sign';
-                } else if (!one.label && chest.source === 'sign' && !resized && others.length === 0) {
-                    chest.label = chest.source = null;
+                } else if (!one.label && (chest.source === 'sign' || chest.source === 'frame') && !resized
+                    && others.length === 0) {
+                    chest.label = chest.meaning ?? null;
+                    chest.source = chest.label ? 'hand' : null;
+                    forget(chest);
                 }
                 Object.assign(chest, { positions: one.positions, dimension: one.dimension, kind: one.kind,
                     seen: this.now() });
                 delete chest.missing;
+                remember(catalog, chest, data.stock[chest.id]);
                 seen.add(chest.id);
                 result[into ? 'updated' : 'added'].push(chest.id);
                 if (!chest.label) result.unlabelled.push(chest.id);
-                else if (!readable(chest.label)) result.unreadable.push(chest.id);
+                else if (chest.source !== 'frame' && !readable(chest.label)) result.unreadable.push(chest.id);
             }
             if (data.chests.length > MAX_CHESTS)
                 throw new Error(`That would be more than ${MAX_CHESTS} chests, which is the most.`);
@@ -391,16 +454,25 @@ export class StorageRegistry {
         });
     }
 
-    /** Labels a chest by hand; an empty label takes it off. A word that names nothing is refused. */
+    /**
+     * Labels a chest by hand; an empty label takes it off. A word that names nothing is refused. On a chest with an
+     * item frame the word is what the frame means, and an empty one goes back to working that out.
+     */
     labelChest(ref, label) {
         return this.change((data, catalog) => {
             const chest = oneChest(data, catalog, ref);
             const text = cleanLabel(label);
-            const { item, category } = catalog.parse(text ?? '');
-            if (text && !item && !category) throw new Error(`I don't know an item or category called ${text}.`);
-            chest.label = text;
-            chest.source = text ? 'hand' : null;
-            return { id: chest.id, label: text && spoken(item ?? category) };
+            const { item, category, theme } = catalog.parse(text ?? '');
+            if (text && !item && !category && !theme)
+                throw new Error(`I don't know an item or category called ${text}.`);
+            if (chest.source === 'frame') {
+                if (text) chest.meaning = text;
+                else delete chest.meaning;
+            } else {
+                chest.label = text;
+                chest.source = text ? 'hand' : null;
+            }
+            return { id: chest.id, label: text && spoken(item ?? category ?? theme) };
         });
     }
 
@@ -421,6 +493,7 @@ export class StorageRegistry {
                 if (stackSize > count) room[name] = (room[name] ?? 0) + stackSize - count;
             }
             data.stock[chest.id] = { items, room, free: size - slots.length, size, at: this.now(), stale: false };
+            remember(catalog, chest, data.stock[chest.id]);
             return { id: chest.id };
         });
     }
@@ -485,19 +558,82 @@ export class StorageRegistry {
         });
     }
 
-    /** See plans.js. */
+    // The methods below that take options pass `zones`, [{ name, box, dimension }], to name the rooms they hold.
+    // Give the same ones every time, or section names will not match from one call to the next.
+    sectionsIn(options) {
+        return sectionsOf(this.data.chests, { zones: options?.zones });
+    }
+
+    // an answer in words: the text, or why there is none
+    say(run) {
+        const result = this.ask(view => ({ text: run(view) }));
+        return result.ok ? result.text : result.error;
+    }
+
+    routed(view, plan, options) {
+        return { ...plan, route: routeOf(view.chests, this.sectionsIn(options), plan.visits, options?.from) };
+    }
+
+    /** See plans.js; `route` is the same visits by section, in walking order. */
     storePlan(inventory, options) {
-        return this.ask(view => storePlan(view, checkCounts(inventory, 'An inventory'), options));
+        return this.ask(view => this.routed(view, storePlan(view, checkCounts(inventory, 'An inventory'), options),
+            options));
     }
 
-    /** See plans.js. */
+    /** See plans.js; `route` as for storePlan. */
     fetchPlan(wants, options) {
-        return this.ask(view => fetchPlan(view, wants, options));
+        return this.ask(view => this.routed(view, fetchPlan(view, wants, options), options));
     }
 
-    /** See plans.js. */
+    /** See patterns.js; `text` says the same in words. */
     suggestLabels(options) {
-        return this.ask(view => ({ suggestions: suggestLabels(view, options) }));
+        return this.ask(view => {
+            const suggestions = suggestLabels(view, { ...options, sections: this.sectionsIn(options) });
+            return { suggestions, text: suggestText(view, suggestions, { now: this.now(), limit: options?.limit }) };
+        });
+    }
+
+    /** See room.js: { sections }. */
+    sections(options) {
+        return this.ask(() => ({ sections: this.sectionsIn(options) }));
+    }
+
+    /** What the label of one chest means: { id, item, category, theme?, basis, frame?, unclear? }. */
+    meaning(ref) {
+        return this.ask(view => {
+            const chest = oneChest(this.data, view.catalog, ref);
+            return { id: chest.id, ...view.meaning(chest) };
+        });
+    }
+
+    /** The whole room in words: { zones, limit }. */
+    overview(options) {
+        return this.say(view => overviewText(view, this.sectionsIn(options), { ...options, now: this.now() }));
+    }
+
+    /** The chests of the sections of a name, in order: { zones, limit, after }. */
+    sectionReport(name, options) {
+        return this.say(view => sectionText(view, this.sectionsIn(options), name, { ...options, now: this.now() }));
+    }
+
+    /** Where an item or category is: { zones, limit }. */
+    whereIs(word, options) {
+        return this.say(view => whereIsText(view, this.sectionsIn(options), word, { ...options, now: this.now() }));
+    }
+
+    /** See moves.js. */
+    auditPlan(options) {
+        return this.ask(view => auditPlan(view, this.sectionsIn(options), { ...options, now: this.now() }));
+    }
+
+    /** See moves.js. */
+    tidyPlan(options) {
+        return this.ask(view => tidyPlan(view, this.sectionsIn(options), options));
+    }
+
+    /** See moves.js. */
+    movePlan(moves, options) {
+        return this.ask(view => movePlan(view, this.sectionsIn(options), moves, options));
     }
 
     /** The stock report: { byCategory, filter, limit }. */
