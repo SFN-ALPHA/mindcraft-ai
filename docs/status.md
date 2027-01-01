@@ -17,7 +17,7 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Persona | `profiles/jarvis.json`, approved by the owner |
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
 | Structure templates | Capture, list, describe, compare and delete. Merged, with unit and in-world tests |
-| Memory store | `src/agent/memory/`: built, reviewed twice, merged |
+| Memory store | `src/jarvis/memory/`: built, reviewed twice, merged |
 | Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, he saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
 | Tests | Unit: 301 tests, 299 pass, 2 skipped. In-world: 70 of 70, both directly on Paper 26.1.2 and through the bridge on Paper 26.4 |

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     blockAt, captureTemplate, compareTemplate, describeComparison, describeTemplate, formatEntry, materialsFor,
     nonAirBlocks, parseEntry, validateTemplate,
-} from '../../src/agent/templates/template.js';
+} from '../../src/jarvis/templates/template.js';
 import { scanBlocks } from '../../src/agent/library/world.js';
 
 // a world described by a function from coordinates to a block name, [name, properties], or null for unloaded

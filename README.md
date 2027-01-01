@@ -98,14 +98,16 @@ To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft
 
 ## Where things are
 
+`src/jarvis/` holds everything the fork added under `src/`; the rest of `src/` is upstream's, with small `// fork:` hooks.
+
 | Path | What |
 | --- | --- |
 | `docs/status.md` | What is done, what is next |
 | `docs/roadmap.md`, `docs/design/` | The plan and the designs |
 | `docs/backlog.md` | Small known issues |
-| `src/agent/memory/` | The memory store |
-| `src/agent/templates/` | Structure templates |
-| `src/agent/commands/fork.js` | The commands this fork adds |
+| `src/jarvis/memory/` | The memory store |
+| `src/jarvis/templates/` | Structure templates |
+| `src/jarvis/commands/` | The commands this fork adds |
 | `deploy/` | Install, deploy and rollback for a systemd container |
 | `tools/` | Remote test runner, model latency tool |
 | `fork/deviations.json` | Every upstream file the fork changed, and why |

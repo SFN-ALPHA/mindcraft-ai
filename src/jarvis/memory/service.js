@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import agent_settings from '../settings.js';
+import agent_settings from '../../agent/settings.js';
 import { getKey as readKey, hasKey as haveKey } from '../../utils/keys.js';
 import { MemoryStore } from './store.js';
 import { createEmbedder } from './embedder.js';

@@ -1,4 +1,4 @@
-// The commands this fork adds to upstream's, gathered here so that index.js needs only one hook.
+// The commands this fork adds to upstream's, gathered here so that src/agent/commands/index.js needs only one hook.
 
 import { templateCommands } from './templates.js';
 import { memoryCommands } from './memory.js';

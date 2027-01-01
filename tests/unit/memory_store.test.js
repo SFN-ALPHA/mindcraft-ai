@@ -10,9 +10,9 @@ import os from 'os';
 import path from 'path';
 import { Buffer } from 'buffer';
 import process from 'process';
-import { MemoryStore, PLACE_SQL } from '../../src/agent/memory/store.js';
-import * as adapter from '../../src/agent/memory/sqlite.js';
-import { MIGRATIONS } from '../../src/agent/memory/schema.js';
+import { MemoryStore, PLACE_SQL } from '../../src/jarvis/memory/store.js';
+import * as adapter from '../../src/jarvis/memory/sqlite.js';
+import { MIGRATIONS } from '../../src/jarvis/memory/schema.js';
 
 const { openDatabase } = adapter;
 const T0 = Date.UTC(2026, 0, 1);
@@ -419,7 +419,7 @@ test('jobs are followed from start to finish, and unfinished ones outlast a rest
 test('what was written outlasts a process killed without closing the store', t => {
     const file = path.join(mkdtempSync(path.join(root, 'killed-')), 'memory.db');
     const script = `
-        import { MemoryStore } from ${JSON.stringify(new URL('../../src/agent/memory/store.js', import.meta.url).href)};
+        import { MemoryStore } from ${JSON.stringify(new URL('../../src/jarvis/memory/store.js', import.meta.url).href)};
         const store = MemoryStore.open(${JSON.stringify(file)}, { world: null });
         store.remember({ text: 'said just before the crash' });
         store.startJob({ command: '!build' });

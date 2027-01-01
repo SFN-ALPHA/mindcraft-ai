@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { guardPositionWrites, sendTickEnds } from '../../src/utils/tick_end.js';
+import { guardPositionWrites, sendTickEnds } from '../../src/jarvis/tick_end.js';
 
 const recorder = () => {
     const sent = [];

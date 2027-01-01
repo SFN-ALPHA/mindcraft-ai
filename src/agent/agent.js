@@ -14,7 +14,7 @@ import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
 import { speak } from './speak.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
-import { AgentMemory } from './memory/service.js'; // fork: long-term memory
+import { AgentMemory } from '../jarvis/memory/service.js'; // fork: long-term memory
 
 export class Agent {
     /**

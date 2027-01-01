@@ -10,7 +10,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
 import { profileDefaults } from '../utils/profiles.js';
-import { describeSent, warnPerTurnPlaceholders, withContext } from './prompt_layout.js'; // fork: conversing_context
+import { describeSent, warnPerTurnPlaceholders, withContext } from '../jarvis/prompt_layout.js'; // fork: conversing_context
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

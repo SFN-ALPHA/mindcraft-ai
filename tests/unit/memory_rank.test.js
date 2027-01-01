@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reciprocalRankFusion, cosineSimilarity, recencyFactor, RRF_K, RECENCY_HALF_LIFE_MS, RECENCY_FLOOR }
-    from '../../src/agent/memory/rank.js';
+    from '../../src/jarvis/memory/rank.js';
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} is not ${expected}`);
 

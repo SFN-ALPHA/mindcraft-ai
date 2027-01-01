@@ -7,7 +7,7 @@ import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 // neither file needs a package, so this still runs without an install
-import { withContext } from '../src/models/prompt_layout.js';
+import { withContext } from '../src/jarvis/prompt_layout.js';
 import { strictFormat } from '../src/utils/text.js';
 
 const USAGE = `Usage: node tools/model-latency.js <scenario> --url URL [options]

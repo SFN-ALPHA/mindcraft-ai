@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Prompter } from '../../src/models/prompter.js';
 import settings, { setSettings } from '../../src/agent/settings.js';
-import { describeSent, warnPerTurnPlaceholders, withContext } from '../../src/models/prompt_layout.js';
+import { describeSent, warnPerTurnPlaceholders, withContext } from '../../src/jarvis/prompt_layout.js';
 import { strictFormat } from '../../src/utils/text.js';
 
 const CONTEXT = 'Stats: health 20/20.';

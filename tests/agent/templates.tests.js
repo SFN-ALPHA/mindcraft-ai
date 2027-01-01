@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { getCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { templateDir } from '../../src/agent/templates/library.js';
+import { templateDir } from '../../src/jarvis/templates/library.js';
 
 const NAME = 'gametest_hut';
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AgentMemory } from '../../src/agent/memory/service.js';
+import { AgentMemory } from '../../src/jarvis/memory/service.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-service-'));
 after(() => rmSync(root, { recursive: true, force: true }));

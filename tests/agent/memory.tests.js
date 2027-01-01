@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { AgentMemory } from '../../src/agent/memory/service.js';
+import { AgentMemory } from '../../src/jarvis/memory/service.js';
 
 export const tests = [
     {

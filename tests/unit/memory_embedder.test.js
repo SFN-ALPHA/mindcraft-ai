@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmbedder, EmbeddingError } from '../../src/agent/memory/embedder.js';
+import { createEmbedder, EmbeddingError } from '../../src/jarvis/memory/embedder.js';
 
 const URL_ = 'http://embed.test:8080';
 const KEY = 'test-key';

@@ -7,7 +7,7 @@
         { "file": "settings.js", "reason": "the settings world and long_term_memory, for long-term memory" },
         { "file": "src/agent/agent.js", "reason": "long-term memory is opened and closed with the agent, its notices reach the model, and commands know who is speaking" },
         { "file": "src/agent/history.js", "reason": "every turn is archived in long-term memory, and memory.json is replaced whole, so a crash during a save loses nothing" },
-        { "file": "src/agent/commands/index.js", "reason": "the command list includes the commands this fork adds, from commands/fork.js" },
+        { "file": "src/agent/commands/index.js", "reason": "the command list includes the commands this fork adds, from src/jarvis/commands/index.js" },
         { "file": "src/models/prompter.js", "reason": "a profile can keep its system prompt identical between turns: conversing_context is sent after the conversation; $RECALL puts long-term memory in the prompt and $OWNER names who the bot works for" },
         { "file": "src/process/agent_process.js", "reason": "an agent that exits quickly is retried with a growing delay, not given up on; a pending retry can be cancelled" },
         { "file": "src/utils/mcdata.js", "reason": "minecraft_version is read when the bot is made, so the setting is used; tick_end packets keep the bot connected to 26.2+ servers" },

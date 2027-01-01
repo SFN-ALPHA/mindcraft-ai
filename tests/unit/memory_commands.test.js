@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCommand, getCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { AgentMemory } from '../../src/agent/memory/service.js';
+import { AgentMemory } from '../../src/jarvis/memory/service.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-commands-'));
 after(() => rmSync(root, { recursive: true, force: true }));

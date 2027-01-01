@@ -22,7 +22,7 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 
 - **Files we own.** The small files where our needs differ from upstream's: message handling and access in `agent.js`, memory in `history.js`, process restarts in `agent_process.js`, prompts and profiles, `prompter.js`, the command index and `settings.js`. Change them freely.
 - **Files we follow.** The physical-skill layer: `skills.js`, `world.js`, `modes.js`, `combat.js`, `reflexes.js` and the `patches/` folder. Change them only through small hooks marked `// fork:`, so upstream's fixes still merge.
-- **New code goes in new files**: `src/agent/memory/`, `src/agent/templates/`, and later `src/agent/base/`. New commands join upstream's list through one hook, `src/agent/commands/fork.js`.
+- **New code goes in new files**, under `src/jarvis/`: `src/jarvis/memory/`, `src/jarvis/templates/`, and later `src/jarvis/base/`. New commands join upstream's list through one hook, `src/jarvis/commands/index.js`.
 - **Every changed upstream file is listed** in `fork/deviations.json` with its reason. A test fails when a changed file is missing from the list.
 - **Upstream sync is a choice per release.** Review each upstream tag and merge it when it brings something we want. Both test suites must pass before a deploy.
 
