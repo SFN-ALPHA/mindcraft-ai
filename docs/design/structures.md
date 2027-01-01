@@ -57,3 +57,61 @@ Risks to settle in the Milestone 5 plan:
 - **Facing in survival.** Stairs, slabs, logs, doors and trapdoors must be placed from the right spot and checked afterwards. This is the hard engineering part and needs its own in-world tests.
 - **Reach and scaffolding.** Tall builds need temporary blocks that are removed afterwards.
 - **Design quality depends on the model.** Reading, editing and building templates are code and will be dependable. Inventing a good-looking new build from a sentence is the model's part, and a local model will be modest at it; the checks keep bad designs from being built, and a stronger design model is the lever.
+
+## How a build is told from its surroundings
+
+A block is built if it does not occur by itself. A block that does occur by itself is built only when it stands above the ground and is clearly part of the build; otherwise it is surroundings if it is ordinary ground, and a question for the owner if it is not. The analysis is in `src/fork/templates/` (`natural.js`, `scene.js`, `analyse.js`, `doubts.js`, `readback.js`) and reads the world only through a function, so it is tested without a game.
+
+**What occurs by itself** is decided by block name alone. The list is `natural.js`, the one place to extend it: add a name to its group, or a pattern. A name that is on no list counts as built.
+
+| Group | What is in it |
+| --- | --- |
+| soil | grass block, dirt, rooted dirt, podzol, mycelium, mud, moss, nylium, soul sand and soil |
+| loose | sand, red sand, gravel, coarse dirt, clay, snow blocks, dirt path |
+| rock | stone, granite, diorite, andesite, deepslate, tuff, calcite, sandstone, terracotta, netherrack, basalt, blackstone, end stone, obsidian, bedrock, ice, glowstone, shroomlight, ores, infested blocks, corals and a few more |
+| trunk | every `_log` that is not stripped, nether stems, mushroom stems, mangrove roots |
+| foliage | every `_leaves`, mushroom caps |
+| plant | grasses, ferns, flowers, saplings, vines, water plants, cactus, sugar cane, bamboo, pumpkins, melons, snow layers |
+| farm | farmland and crops |
+| liquid | water, lava, bubble columns |
+
+So cobblestone, planks, glass, stripped logs, `_wood` blocks, smooth and cut stone, torches, beds and chests are all built.
+
+**The ground** is the most common surface height just outside the box. A difference of two blocks or more is reported as uneven. A block in the ground is *ordinary* when at least 15% of the ground beside it at that height is the same; soils count as one, and so do the mixed underground rocks.
+
+**Natural blocks above the ground** are judged as connected groups of one material:
+
+1. A group that goes on past the box is terrain.
+2. A group resting on or under built blocks is built.
+3. Rock or logs three or more high, or touching built blocks from two sides, are built. This is what makes a stone tower a build.
+4. Anything else within three blocks of the walls is a question; further away it is surroundings.
+
+**Trees** are logs with natural leaves, at least as many leaves as logs. Leaves placed by hand are never a tree. A tree whose trunk is within four blocks of the walls is a question.
+
+**The questions**, most important first. Doubts of one kind are one question; at most six are asked and the rest take their default.
+
+| Kind | What it is | Assumed |
+| --- | --- | --- |
+| cellar | space shut in below the ground under the build, with the built blocks in it | keep |
+| foundation | ground under the build that is not ordinary there | keep |
+| apart | built things near a build that was pointed at, not joined to it | leave out |
+| farm | farmland and crops | keep if within three blocks |
+| tree | a tree close to the walls | leave out |
+| hedge | leaves placed by hand | keep |
+| ground | natural blocks inside or against it that are not clearly part of it | keep rock and logs, leave out soil and loose |
+| path | gravel, sand or coarse dirt leading to the door, or any dirt path nearby | leave out |
+| pond | water that does not run on past the box | leave out, keep if above ground |
+| patch | other unusual blocks in the ground beside it | leave out |
+| plants | flowers and other plants close by; tufts of grass are never asked about | keep if inside or touching |
+
+**Inside, entrances and the front.** A space is shut in when the outside air cannot reach it, with doors and doorways (one or two wide, two high, under a lintel) taken as closed. An entrance is a door, gate or doorway with the outside on one side only. The front is the side with the widest entrance; when two sides are equal it is unclear, and the side the owner stands at settles it. The anchor of a copy is the doorstep.
+
+**Pointing at a build** instead of giving corners grows the build from one block through built blocks that touch by a face or an edge. Natural rock and logs above the ground are taken as walls. It stops at 6,000 blocks and says so.
+
+**Where it will be wrong**, and the owner has to correct it:
+
+- A wall of the same material as a hill it touches is read as the hill.
+- A house built into rock, or against a long stone wall, can grow past the cap when pointed at.
+- A hut of dirt or sand with no made block in it is not recognised as a build.
+- A room with a hole in it (a window without glass and with no sill, a broken roof) is not seen as shut in, and a cellar open to the sky is not seen as a cellar.
+- A build that is joined to another by a fence or a made path is taken as one with it.

@@ -169,6 +169,8 @@ export function validateTemplate(object) {
         if (!Array.isArray(object.signs) || !object.signs.every(valid)) problems.push('the signs are damaged');
     }
     if (object.notes !== undefined && typeof object.notes !== 'string') problems.push('the notes are not text');
+    // what was learnt with the owner (readback.js keptFacts), absent from a template captured by corners
+    if (object.learned !== undefined && !isObject(object.learned)) problems.push('the learned facts are damaged');
     return problems;
 }
 
