@@ -55,7 +55,9 @@ function makeBot(zones = [home], { injected = true } = {}) {
 }
 
 const held = (bot, name) => { bot.heldItem = name ? { name } : null; };
-const REFUSED = /^Error: Refused: \(-?\d+, -?\d+, -?\d+\) is inside the protected zone "home"\. Ask the owner to unmark it if this is wanted\.$/;
+// inside the farm, what it allows is said as well
+const REFUSED = /^Error: Refused: \(-?\d+, -?\d+, -?\d+\) is inside the protected zone "home"(; the farm zone "field" allows [a-z ]+, not [a-z_]+)?\. Ask the owner to unmark it if this is wanted\.$/;
+const REFUSED_IN_LOT = /the lumber zone "lot" allows planting saplings, not bone_meal\. /;
 const reached = (bot) => bot.calls.map(call => call.name);
 
 test('a dig inside a protected zone is refused and never reaches the bot, one just outside does', async () => {
@@ -214,7 +216,7 @@ test('in a farm inside the zone a crop is dug and sown and soil tilled, the bloc
     bot.set(4, 63, 3, 'dirt');
     bot.set(5, 64, 3, 'wheat');
     await bot.dig(bot.block(3, 64, 3));
-    await assert.rejects(bot.dig(bot.block(3, 63, 3)), REFUSED);
+    await assert.rejects(bot.dig(bot.block(3, 63, 3)), /; the farm zone "field" allows digging wheat, not farmland\. /);
     await assert.rejects(bot.dig(bot.block(5, 64, 3)), REFUSED);
     held(bot, 'iron_hoe');
     await bot.activateBlock(bot.block(4, 63, 3));
@@ -323,6 +325,131 @@ test('generated code, through the sandbox, reaches only the guarded functions', 
 
 // ---- the pathfinder ----
 
+test('in a mine zone stone is dug and a torch put up, planks, water and a bucket are not', async () => {
+    const bot = makeBot([home, { ...field, name: 'pit', kind: 'mine', crop: undefined }]);
+    bot.set(3, 63, 3, 'stone');
+    bot.set(3, 64, 3, 'oak_planks');
+    bot.set(4, 64, 3, 'water');
+    await bot.dig(bot.block(3, 63, 3));
+    await assert.rejects(bot.dig(bot.block(3, 64, 3)),
+        /the mine zone "pit" allows digging natural stone, dirt and ore, not oak_planks\. /);
+    held(bot, 'torch');
+    await bot.placeBlock(bot.block(2, 63, 2), new Vec3(0, 1, 0));
+    // pouring onto the ground beside, and scooping the water up
+    bot.set(4, 63, 2, 'stone');
+    held(bot, 'water_bucket');
+    bot.entity.position = new Vec3(4.5, 64, 2.5);
+    bot.entity.pitch = -Math.PI / 2;
+    assert.throws(() => bot.activateItem(), /not water_bucket/);
+    held(bot, 'bucket');
+    bot.entity.position = new Vec3(4.5, 65, 3.5);
+    assert.throws(() => bot.activateItem(), /allows digging natural stone, dirt and ore, not water\. /);
+    assert.deepEqual(reached(bot), ['dig', 'placeBlock']);
+});
+
+test('in a lumber zone a sapling is planted and bone-mealed and a log cut, a placed hedge and an axe are refused', async () => {
+    // tall enough for the sapling to grow in
+    const bot = makeBot([home, { ...field, name: 'lot', kind: 'lumber', crop: undefined, box: [[2, 63, 2], [4, 66, 4]] }]);
+    bot.set(3, 63, 3, 'dirt');
+    bot.set(3, 64, 3, 'oak_sapling');
+    bot.set(4, 63, 3, 'oak_log');
+    bot.set(4, 64, 3, 'oak_leaves', { persistent: true });
+    bot.set(2, 64, 3, 'oak_leaves', { persistent: false });
+    held(bot, 'oak_sapling');
+    await bot.activateBlock(bot.block(3, 63, 3));
+    held(bot, 'bone_meal');
+    await bot.activateBlock(bot.block(3, 64, 3));
+    await assert.rejects(bot.activateBlock(bot.block(3, 63, 3)), REFUSED_IN_LOT);
+    held(bot, 'iron_axe');
+    await assert.rejects(bot.activateBlock(bot.block(4, 63, 3)), /not iron_axe/);
+    await bot.dig(bot.block(4, 63, 3));
+    await bot.dig(bot.block(2, 64, 3));
+    await assert.rejects(bot.dig(bot.block(4, 64, 3)), /not oak_leaves that a player placed\. /);
+    assert.deepEqual(reached(bot), ['activateBlock', 'activateBlock', 'dig', 'dig']);
+});
+
+test('in a mine zone a block with water or lava above or beside it is left, until the liquid is walled off', async () => {
+    const bot = makeBot([home, { ...field, name: 'pit', kind: 'mine', crop: undefined }]);
+    bot.set(3, 63, 3, 'iron_ore');
+    for (const [x, y, z, name, properties] of [[3, 64, 3, 'lava'], [4, 63, 3, 'water'], [3, 63, 2, 'kelp'],
+        [2, 63, 3, 'stone_stairs', { waterlogged: true }]]) {
+        bot.set(x, y, z, name, properties);
+        await assert.rejects(bot.dig(bot.block(3, 63, 3)), /not iron_ore with water or lava against it\. /, name);
+        assert.ok(keptByZone(bot, new Vec3(3, 63, 3)), name);
+        bot.set(x, y, z, 'dirt');
+    }
+    // water under it stays where it is
+    bot.set(3, 62, 3, 'water');
+    await bot.dig(bot.block(3, 63, 3));
+    assert.deepEqual(reached(bot), ['dig']);
+});
+
+const lot = { ...field, name: 'lot', kind: 'lumber', crop: undefined, box: [[2, 63, 2], [4, 66, 4]] };
+const pit = { ...field, name: 'pit', kind: 'mine', crop: undefined };
+
+test('a guest\'s errand, or an action a guest\'s words may have asked for, uses no work area but a farm', async () => {
+    for (const options of [{ mayTunnel: () => false }, { mayUseWorkAreas: () => false }]) {
+        const bot = makeBot([home, lot, pit, field]);
+        installGuard(bot, () => [home, lot, pit, { ...field, box: [[6, 63, 6], [8, 64, 8]] }], options);
+        bot.set(3, 63, 3, 'stone');
+        bot.set(3, 65, 3, 'oak_log');
+        bot.set(7, 64, 7, 'wheat');
+        const why = JSON.stringify(Object.keys(options));
+        await assert.rejects(bot.dig(bot.block(3, 63, 3)), REFUSED, why);
+        await assert.rejects(bot.dig(bot.block(3, 65, 3)), REFUSED, why);
+        assert.ok(keptByZone(bot, new Vec3(3, 63, 3)), why);
+        held(bot, 'torch');
+        await assert.rejects(bot.placeBlock(bot.block(3, 63, 3), new Vec3(0, 1, 0)), REFUSED, why);
+        await bot.dig(bot.block(7, 64, 7));
+        assert.deepEqual(reached(bot), ['dig'], why);
+    }
+});
+
+test('water or lava that sand or gravel would let down counts, and so does what can\'t be seen', async () => {
+    const bot = makeBot([home, { ...pit, box: [[2, 60, 2], [4, 70, 4]] }]);
+    const ore = bot.block.bind(bot, 3, 62, 3);
+    bot.set(3, 62, 3, 'iron_ore');
+    bot.set(3, 63, 3, 'gravel');
+    bot.set(3, 64, 3, 'sand');
+    for (const [x, y, z, liquid] of [[3, 65, 3, 'water'], [4, 63, 3, 'water'], [3, 64, 2, 'lava']]) {
+        bot.set(x, y, z, liquid);
+        await assert.rejects(bot.dig(ore()), /not iron_ore with water or lava against it\. /, `${x}, ${y}, ${z}`);
+        bot.set(x, y, z, 'air');
+    }
+    // beside what stays put it is no matter
+    bot.set(3, 65, 3, 'stone');
+    bot.set(3, 66, 3, 'water');
+    await bot.dig(ore());
+    const seen = bot.blockAt.bind(bot);
+    bot.blockAt = (point) => point.y === 64 ? null : seen(point);
+    await assert.rejects(bot.dig(ore()), /with water or lava against it/);
+    assert.deepEqual(reached(bot), ['dig']);
+});
+
+test('in a lumber zone water beside a trunk is fine, lava and a waterlogged root are not', async () => {
+    const bot = makeBot([home, lot]);
+    bot.set(3, 64, 3, 'oak_log');
+    bot.set(4, 64, 3, 'water');
+    await bot.dig(bot.block(3, 64, 3));
+    bot.set(4, 64, 3, 'lava');
+    await assert.rejects(bot.dig(bot.block(3, 64, 3)), /not oak_log that would let water or lava out\. /);
+    bot.set(4, 64, 3, 'air');
+    bot.set(3, 64, 3, 'mangrove_roots', { waterlogged: true });
+    await assert.rejects(bot.dig(bot.block(3, 64, 3)), /not mangrove_roots that would let water or lava out\. /);
+    assert.deepEqual(reached(bot), ['dig']);
+});
+
+test('bone meal on a sapling just under protected ground is refused: the tree would grow into it', async () => {
+    const bot = makeBot([{ ...home, box: [[0, 60, 0], [10, 70, 10]] }]);
+    held(bot, 'bone_meal');
+    bot.set(3, 59, 3, 'oak_sapling');
+    for (const face of [undefined, new Vec3(1, 0, 0), new Vec3(0, -1, 0)])
+        await assert.rejects(bot.activateBlock(bot.block(3, 59, 3), face), REFUSED);
+    bot.set(3, 40, 3, 'oak_sapling');
+    await bot.activateBlock(bot.block(3, 40, 3));
+    assert.deepEqual(reached(bot), ['activateBlock']);
+});
+
 class Movements {
     constructor(bot, neighbors = []) {
         this.bot = bot;
@@ -381,6 +508,14 @@ test('on an errand that may only walk, no step digs or places anywhere', () => {
     // installed again without the option, it is gone
     installGuard(bot, () => []);
     assert.deepEqual(new Movements(bot, tunnelling).getNeighbors({}), tunnelling);
+});
+
+test('a mine zone makes its stone safe to break, and no step of a path digs there all the same', () => {
+    const bot = makeBot([home, { ...field, name: 'pit', kind: 'mine', crop: undefined }]);
+    bot.set(3, 64, 3, 'iron_ore');
+    const movements = new Movements(bot, [move({ x: 3, z: 3, toBreak: [new Vec3(3, 64, 3)] })]);
+    assert.equal(movements.exclusionBreak(bot.block(3, 64, 3)), 0);
+    assert.deepEqual(movements.getNeighbors({}), []);
 });
 
 test('a block of a protected zone is not safe to break, a farm\'s crop is', () => {

@@ -8,6 +8,7 @@ import { isNatural } from './blocks.js';
 // ownerOnly: not on the bot's own turn, unless words of the owner's that still count name the player.
 // narrows: it only takes access away, so a guest's words do not hold it back.
 // needsName: a model may run it only if words of the owner's that still count name the player.
+// asked: not on the bot's own turn at all, since it opens protected ground or ends a protection.
 const group = (names, rule) => Object.fromEntries(names.map(name => [name, Object.freeze(rule)]));
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -16,7 +17,7 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!studyInfo', '!pointedAt', '!baseInfo', '!whoCanTalk'], { guest: true }),
+        '!compareTemplate', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk'], { guest: true }),
     // moving and looking: over when the request is over
     ...group(['!stop', '!goTo', '!goToPlace', '!follow', '!moveAway', '!goToSurface', '!lookAt', '!viewChest',
         '!showVillagerTrades'], { guest: true, body: true }),
@@ -58,7 +59,9 @@ export const POLICY = Object.freeze({
     // what is kept, and trusted later
     ...group(['!remember', '!forget', '!pin'], { guest: false, cannot: 'change what I remember' }),
     ...group(['!rememberPlace', '!forgetPlace'], { guest: false, cannot: 'change the places I know' }),
-    ...group(['!protectArea', '!markZone', '!unmarkZone'], { guest: false, cannot: 'change the base\'s zones' }),
+    ...group(['!protectArea'], { guest: false, cannot: 'change the base\'s zones' }),
+    ...group(['!allowArea', '!markZone', '!unmarkZone'], { guest: false, asked: true, cannot: 'change the base\'s zones' }),
+    ...group(['!setSource', '!removeSource'], { guest: false, cannot: 'change where things come from' }),
     ...group(['!addRule', '!removeRule'], { guest: false, cannot: 'change the rules' }),
     ...group(['!captureTemplate', '!deleteTemplate', '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel'],
         { guest: false, cannot: 'change the saved templates' }),
@@ -91,6 +94,8 @@ export function refusalFor(command, { role, speaker, owners, args = [], held = n
         return `Refused: ${speaker} is not someone I take requests from. Only ${owner} can ask me, or a player ${owner} lets in.`;
     if (role === 'self' && rule?.ownerOnly && !words?.some(text => mentions(text, args[0])))
         return `Refused: who I listen to changes only when ${owner} asks, never on my own. Ask ${owner}.`;
+    if (role === 'self' && rule?.asked)
+        return `Refused: zones are changed only when ${owner} asks, never on my own. Ask ${owner}.`;
     const limited = role === 'guest' || (!!held && !rule?.narrows);
     if (!limited) {
         if (rule?.needsName && words && !words.some(text => mentions(text, args[0])))

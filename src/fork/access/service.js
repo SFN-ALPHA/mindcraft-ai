@@ -500,7 +500,8 @@ export class Access {
         if (commandName === '!stop' || commandName === '!endGoal') this.work.drop();
         // what the bot starts on its own after a guest's words is that guest's, unless it is going back to other work
         if (role === 'self' && POLICY[commandName]?.guest) guest = this.heldBy(turn);
-        const work = () => this.work.as({ guest, own: role === 'self', what: subject(commandName, args) }, perform);
+        const work = () => this.work.as({ guest, held: !guest && !!stopper, own: role === 'self', what: subject(commandName, args) },
+            perform);
         // what a guest's command asks a model, as !lookAt does, is asked as on a guest's turn, though it was typed. Any
         // other command drops a guest's turn that it may have been started under
         const asker = role !== 'guest' ? undefined : turn?.kind === 'guest' ? turn : { kind: 'guest', speaker: guest };
@@ -510,6 +511,11 @@ export class Access {
     /** True exactly while the action now running was asked for by a guest. */
     guestWork() {
         return this.work.guest();
+    }
+
+    /** False while the action now running may not use the owner's work areas: a guest asked for it, or may have. */
+    mayUseWorkAreas() {
+        return !this.work.guest() && !this.work.held();
     }
 
     /**

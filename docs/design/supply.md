@@ -1,6 +1,6 @@
 # Supply: where the bot may take things from, and how it gets what a job needs
 
-The owner asked on 2027-01-01 for the bot to be told things like "I like this tree, do not chop it", "you can plant a tree here, bone-meal it and cut it for wood", "go to the forest east of here for wood", "you can mine here, under the base", and to be given a job ("make this room a chest room with ten chests") and work out by itself what it needs, where that comes from, and fetch and craft it step by step. Not built. This is the design.
+The owner asked on 2027-01-01 for the bot to be told things like "I like this tree, do not chop it", "you can plant a tree here, bone-meal it and cut it for wood", "go to the forest east of here for wood", "you can mine here, under the base", and to be given a job ("make this room a chest room with ten chests") and work out by itself what it needs, where that comes from, and fetch and craft it step by step. This is the design; step 1 of the order below (the zone kinds and the sources) is built, and so is the planning logic of step 2.
 
 ## What works today, and what is missing
 
@@ -23,6 +23,28 @@ Today the world is "protected here, free everywhere else". The owner thinks the 
 - **The owner says it in words.** "You can mine here" makes a `mine` zone around where they stand and records it as the source of stone. "Wood comes from the forest to the east" records a source, after the bot has gone and found it if it does not know it yet.
 
 These are knowledge and rules, not behaviour: the model reads them, and the guard enforces the zones.
+
+### Zone kinds, as built
+
+`lumber`, `mine` and `build` are exceptions inside protected ground, like `farm`. Outside every protected zone they change nothing. Where several lie on a block, any one of them may allow it. The rules are in `src/fork/base/zones.js`.
+
+| Kind | May be dug | May be placed |
+| --- | --- | --- |
+| `lumber` | Logs and leaves of trees, mangrove roots and nether stems. Wart blocks and shroomlight only in the nether, or in an area for crimson or warped. Not stripped logs, nor wood and hyphae, nor leaves a player put down. Not a waterlogged block, nor one with lava above or beside it. With a `tree`, that species only | Saplings, mangrove propagules and nether fungi (of the `tree`, if set), and bone meal on them where the cell above may be worked too |
+| `mine` | Natural rock, soil and loose ground, and ore. Nothing built (a shovelled path is built), no liquids, trunks or plants. Not obsidian (a portal's frame), glowstone, budding amethyst, ice, coral or infested stone. Not a block that would let water or lava in: one above or beside it, or above or beside the sand or gravel that would fall into the hole | Torches, ladders, cobblestone and cobbled deepslate (what a miner carries), and the natural blocks it may dig |
+| `build` | Anything but what holds things (chests, barrels, shulker boxes, furnaces, hoppers, shelves and the like), spawners, vaults and bee homes | Anything but TNT, lava, flint and steel, fire charges, end crystals and respawn anchors |
+
+- **The later word wins.** What is protected after a work area was marked is kept by it, whatever their sizes, and the answer says which areas are closed there. Unmarking an area and marking it again reopens it. A farm is not closed.
+- **Of what was protected before, a work area opens only ground wider than itself,** like the base. Something that covers no more ground stays protected in it, so "do not chop this tree" holds inside a lumber area, whatever the heights of the two boxes. A protected zone wider than the work area is opened even where the work area only touches its edge; the answer names what a new area opens. Farms are as before.
+- **The leave is the owner's.** A guest's errand, and an action of a turn that a guest's words hold back, use no lumber, mine or build area. The bot does not run `!allowArea`, `!markZone` or `!unmarkZone` on a turn of its own.
+- A work area counts only when the bot's dimension is known to be the zone's. A question the guard can't answer about a block is answered the worse way.
+- `!allowArea` reaches 2 down and 30 up for lumber, 16 down and 2 up for a mine, and 1 down and the radius up for building, which it limits to a radius of 16.
+- The path search digs and places in no protected zone, worked or not. Inside one the bot works what it can reach without digging a way to it.
+- **Rollback:** an older release does not know these kinds, can't read a book that has them and therefore protects everything until the zones are unmarked by hand or the release is brought back. It keeps `sources` as keys it does not know.
+
+### Sources, as built
+
+The book has a list `sources` of `{ "resource": "wood", "place": "the east forest" }`, the preferred one first. A resource is a plain word or item name (the planner knows wood, logs, a species, stone, ore, crops, animals and items). A place is a place or zone of the book, and removing it removes its sources. One whose place was taken out of the file by hand is listed as no longer in the book, until `!removeSource` takes it off. `!setSource`, `!removeSource`, `!sources` and `!permissionsAt` are the commands, `!allowArea` marks a lumber, mine or build zone, and `BaseBook.plannerSources()` is what the materials plan takes.
 
 ## Getting what a job needs
 
@@ -56,7 +78,7 @@ Known gaps: furnace recipes and fuel values are a built-in table, since the game
 
 ## Order to build it in
 
-1. New zone kinds (`lumber`, `mine`, `build`) in the base book and the guard, and sources, with the commands to set and list them.
+1. Built: new zone kinds (`lumber`, `mine`, `build`) in the base book and the guard, and sources, with the commands to set and list them.
 2. `!materialsPlan`, using the storage record.
 3. Jobs that survive interruption (addition B), with gathering from a source as the first kind of job.
 4. The tree farm and the mine as working zones (plant, grow, cut; dig inside the box and light it).

@@ -4,15 +4,19 @@
 
 import pathfinder from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
-import { cropBlock, isCrop, verdict } from './zones.js';
+import { cropBlock, isCrop, isSapling, verdict } from './zones.js';
 
 // kept here and not on the bot, so that generated code can not reach it
 const guards = new WeakMap(); // bot -> getZones
 const tunnels = new WeakMap(); // bot -> mayTunnel
+const work_leave = new WeakMap(); // bot -> mayUseWorkAreas
 const guarded_classes = new WeakSet();
 
 const UP = new Vec3(0, 1, 0);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const ABOVE_AND_BESIDE = [UP, ...SIDES.map(([dx, dz]) => new Vec3(dx, 0, dz))];
+// blocks that are water or lava, or hold water
+const WET = /^(water|lava|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/;
 const BED_FACING = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 // how far along the line of sight a bucket is followed: a little further than any hand reaches
 const REACH = 5.5;
@@ -31,8 +35,19 @@ const TILLED = ['dirt', 'grass_block', 'dirt_path', 'farmland'];
 // two blocks high, and what does not stay where it is put
 const TALL = /_door$|^(sunflower|lilac|rose_bush|peony|tall_grass|large_fern|tall_seagrass|small_dripleaf|pitcher_pod)$/;
 const FALLS = /^(sand|red_sand|suspicious_sand|suspicious_gravel|gravel|dragon_egg)$|_concrete_powder$|anvil$/;
+// these come down too when what they rest on goes
+const FALLS_UNSUPPORTED = /^(pointed_dripstone|scaffolding)$/;
 
-const zonesNow = (bot) => guards.get(bot)?.() ?? [];
+/** Whether the bot may only walk now: no step of a path, and no skill, digs or builds it a way. */
+export const walksOnly = (bot) => guards.has(bot) && tunnels.get(bot)?.() === false;
+
+// the zones that count now. A work area is the owner's leave: a guest's errand has none, nor has an action that a
+// guest's words may have asked for
+function zonesNow(bot) {
+    const zones = guards.get(bot)?.() ?? [];
+    if (!walksOnly(bot) && work_leave.get(bot)?.() !== false) return zones;
+    return zones.filter(zone => zone.kind === 'protected' || zone.kind === 'farm');
+}
 const isProtected = (zone) => zone.kind === 'protected';
 const whole = (position) => [position.x, position.y, position.z].every(Number.isInteger);
 
@@ -44,20 +59,43 @@ const whole = (position) => [position.x, position.y, position.z].every(Number.is
  */
 function refusal(bot, action, cells, zones = zonesNow(bot)) {
     if (!zones.some(isProtected)) return null;
-    for (const { position, block } of cells()) {
+    for (const { position, block, persistent, wet, spills } of cells()) {
         // the packet would cut a fraction off in its own way, and hit another block than the one judged
         if (!whole(position)) return `${position} is not a whole block position`;
-        const answer = verdict(zones, bot.game?.dimension, position, { action, block });
+        const answer = verdict(zones, bot.game?.dimension, position, { action, block, persistent, wet, spills });
         if (!answer.allowed) return answer.reason;
     }
     return null;
 }
 
+const isWet = (block) => !block || WET.test(block.name) || block.getProperties?.().waterlogged === true;
+const isLava = (block) => !block || block.name === 'lava';
+const comesDown = (name = '') => FALLS.test(name) || FALLS_UNSUPPORTED.test(name);
+
+// whether such a liquid would get in when a block goes: from above or beside it, or from above or beside what comes
+// down into the hole after it. A block that can't be seen may be one
+function letsIn(bot, position, isLiquid) {
+    for (let cell = position; ; cell = cell.plus(UP)) {
+        if (ABOVE_AND_BESIDE.some(side => isLiquid(bot.blockAt(cell.plus(side))))) return true;
+        if (!comesDown(bot.blockAt(cell.plus(UP))?.name)) return false;
+    }
+}
+
+// a cell to be dug, with what a work area asks about it
+function dugCell(bot, position, block = bot.blockAt(position)) {
+    const { persistent, waterlogged } = block?.getProperties?.() ?? {};
+    return {
+        position, block: block?.name, persistent: persistent === true,
+        wet: () => letsIn(bot, position, isWet),
+        spills: () => waterlogged === true || letsIn(bot, position, isLava),
+    };
+}
+
 /** The blocks that go when the block at a position is dug: itself, and the other half of a door, bed or plant. */
 function digCells(bot, position) {
     const block = bot.blockAt(position);
-    const cells = [{ position, block: block?.name }];
     const { half, part, facing } = block?.getProperties?.() ?? {};
+    const cells = [dugCell(bot, position, block)];
     let other = null;
     if (half === 'lower') other = position.offset(0, 1, 0);
     else if (half === 'upper') other = position.offset(0, -1, 0);
@@ -66,7 +104,7 @@ function digCells(bot, position) {
         const way = part === 'foot' ? 1 : -1;
         other = position.offset(dx * way, 0, dz * way);
     }
-    if (other && bot.blockAt(other)?.name === block.name) cells.push({ position: other, block: block.name });
+    if (other && bot.blockAt(other)?.name === block.name) cells.push(dugCell(bot, other));
     return cells;
 }
 
@@ -128,6 +166,9 @@ function activateRefusal(bot, block, direction) {
         }
         // bone meal on a crop only makes it grow
         if (item === 'bone_meal' && clicked && isCrop(clicked.name)) return [{ position: at, block: clicked.name }];
+        // a sapling grows up into a tree, so the cell above it is judged as well
+        if (item === 'bone_meal' && clicked && isSapling(clicked.name))
+            return [at, at.plus(UP)].map(position => ({ position, block: clicked.name }));
         const cells = footprint(bot, at.plus(faceOf(direction ?? UP)), item);
         if (takesPlace(clicked, item) || CHANGES_CLICKED.test(item)) cells.push(...footprint(bot, at, item));
         return cells.map(position => ({ position, block: cropBlock(item) }));
@@ -157,7 +198,7 @@ function sightCells(bot, item) {
         if (item !== 'bucket') cells.push({ position: before, block: item }, { position: cell, block: item });
         // an empty bucket only takes: a source, powder snow, or the water in a waterlogged block
         else if (!block || isSource(block) || block.name === 'powder_snow' || block.getProperties?.().waterlogged === true)
-            cells.push({ position: cell, block: block?.name });
+            cells.push(dugCell(bot, cell, block));
         if (!block || isFullCube(block)) break;
     }
     return cells;
@@ -197,9 +238,6 @@ function wrapBot(bot) {
     wrap('consume', () => useRefusal(bot, bot.heldItem?.name));
 }
 
-/** Whether the bot may only walk now: no step of a path, and no skill, digs or builds it a way. */
-export const walksOnly = (bot) => guards.has(bot) && tunnels.get(bot)?.() === false;
-
 /**
  * Teaches a pathfinder Movements class the zones, for every instance of it: the default one, those the skills, the
  * plugins and generated code make, whether they reach the pathfinder through setMovements or getPathTo.
@@ -210,13 +248,13 @@ export function guardMovements(Movements) {
     guarded_classes.add(proto);
     const { exclusionBreak, getNeighbors } = proto;
 
-    // what safeToBreak asks, and with it the skills and plugins choosing what to dig: the farm's crops pass
+    // what safeToBreak asks, and with it the skills and plugins choosing what to dig: what a working zone opens passes
     proto.exclusionBreak = function (block) {
         const cost = exclusionBreak.call(this, block);
         return guards.has(this.bot) && block.position && digRefusal(this.bot, block.position) ? cost + 100 : cost;
     };
 
-    // the search: no step of a path digs or places in a protected zone, farm or not. Filtered here and not with
+    // the search: no step of a path digs or places in a protected zone, worked or not. Filtered here and not with
     // exclusionAreasPlace, which only adds to a step's cost and is not always asked about the cell being filled
     proto.getNeighbors = function (node) {
         const neighbors = getNeighbors.call(this, node);
@@ -250,12 +288,16 @@ export const keptByZone = (bot, position) => guards.has(bot) && digRefusal(bot, 
  * @param {object} [options]
  * @param {() => boolean} [options.mayTunnel] - asked at every step of a path search: false while the bot may only
  * walk, and not dig or build its way, whatever the zones.
+ * @param {() => boolean} [options.mayUseWorkAreas] - false while what the bot does may not use the lumber, mine and
+ * build areas. Neither may it while it may only walk.
  */
-export function installGuard(bot, getZones, { mayTunnel = null } = {}) {
+export function installGuard(bot, getZones, { mayTunnel = null, mayUseWorkAreas = null } = {}) {
     const installed = guards.has(bot);
     guards.set(bot, getZones);
     if (mayTunnel) tunnels.set(bot, mayTunnel);
     else tunnels.delete(bot);
+    if (mayUseWorkAreas) work_leave.set(bot, mayUseWorkAreas);
+    else work_leave.delete(bot);
     if (installed) return;
     guardMovements(pathfinder.Movements);
     // mineflayer adds its functions a tick after the bot is made. Its own listener came first, so ours runs after

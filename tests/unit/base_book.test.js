@@ -73,7 +73,7 @@ test('zones, places and rules have limits, each refused in a sentence', () => {
     assert.match(other.addZone(zone('deep', [[0, 0, 0], [0, 0, -512]])).error, /512 blocks/);
     assert.match(other.addZone(zone('tall', [[0, -64, 0], [0, 320, 0]])).error, /384 blocks high/);
     assert.match(other.addZone(zone('half', [[0.5, 0, 0], [1, 1, 1]])).error, /whole numbers/);
-    assert.match(other.addZone(zone('pen', undefined, 'pen')).error, /protected, farm or storage/);
+    assert.match(other.addZone(zone('pen', undefined, 'pen')).error, /protected, farm, lumber, mine, build or storage/);
     assert.match(other.addZone(zone('chests', undefined, 'storage', { crop: 'wheat' })).error, /Only a farm/);
     assert.match(other.addRule('x'.repeat(201)).error, /at most 200 characters/);
     assert.match(other.addRule('one\ntwo').error, /line breaks/);
@@ -249,4 +249,119 @@ test('a book that can\'t be read protects everything and says so in the prompt',
     // with no world named there can be no book, and nothing to protect
     const off = BaseBook.open({ name: 'Helper' }, { settings: {}, dir: folder(), log });
     assert.deepEqual([off.guardZones(), off.digest()], [[], '']);
+});
+
+test('the new kinds of zone are saved and read again, with the tree of a lumber zone', () => {
+    const dir = folder();
+    const book = open(dir);
+    assert.ok(book.addZone(zone('wood lot', undefined, 'lumber', { tree: 'Oak trees' })).ok);
+    assert.ok(book.addZone(zone('pit', undefined, 'mine')).ok);
+    assert.ok(book.addZone(zone('site', undefined, 'build')).ok);
+    assert.deepEqual(open(dir).zones().map(z => [z.name, z.kind, z.tree]),
+        [['wood lot', 'lumber', 'oak'], ['pit', 'mine', undefined], ['site', 'build', undefined]]);
+    assert.match(book.addZone(zone('a', undefined, 'lumber', { tree: 'pine' })).error, /pine is no kind of tree I know\. Use one of: oak, /);
+    assert.match(book.addZone(zone('b', undefined, 'mine', { tree: 'oak' })).error, /Only a lumber zone/);
+    assert.match(book.addZone(zone('c', undefined, 'lumber', { crop: 'wheat' })).error, /Only a farm/);
+    assert.equal(book.zones().length, 3);
+});
+
+test('sources are kept in the order given, and name a place or zone of the book', () => {
+    const dir = folder();
+    const book = open(dir);
+    assert.match(book.addSource('wood', 'the east forest').error, /no place or zone called the east forest\. The base book has none yet/);
+    book.setPlace('the east forest', spot(500, 70, 0));
+    book.addZone(zone('the mine', undefined, 'mine'));
+    assert.match(book.addSource('wood', 'the west forest').error, /no place or zone called the west forest\. Known: the east forest, the mine\./);
+    assert.deepEqual(book.addSource(' Wood ', 'The East Forest'), { ok: true, resource: 'wood', place: 'the east forest', kind: 'place' });
+    assert.ok(book.addSource('stone', 'the mine').ok);
+    assert.ok(book.addSource('Iron Ore', 'the mine').ok);
+    assert.ok(book.addSource('wood', 'the mine').ok);
+    assert.match(book.addSource('WOOD', 'THE MINE').error, /already recorded that wood comes from the mine\./);
+    for (const bad of ['', 'x'.repeat(41), 'oak, spruce', 'a\nb', 5])
+        assert.match(book.addSource(bad, 'the mine').error, /plain word or item name/, String(bad));
+    const expected = [
+        { resource: 'wood', place: 'the east forest', kind: 'place' },
+        { resource: 'stone', place: 'the mine', kind: 'mine' },
+        { resource: 'iron_ore', place: 'the mine', kind: 'mine' },
+        { resource: 'wood', place: 'the mine', kind: 'mine' },
+    ];
+    assert.deepEqual(open(dir).sources(), expected);
+    assert.deepEqual(book.plannerSources(), expected.map(({ resource, place, kind }) => ({ resource, where: place, kind })));
+    book.sources()[0].resource = 'changed';
+    assert.deepEqual(book.sources(), expected);
+    assert.deepEqual(book.removeSource('Wood', 'The Mine'), { ok: true, resource: 'wood', place: 'the mine' });
+    assert.match(book.removeSource('wood', 'the mine').error, /No source of wood at the mine is recorded\./);
+    assert.equal(book.sources().length, 3);
+});
+
+test('removing a place or a zone removes its sources, unless the name is still there', () => {
+    const book = open(folder());
+    book.setPlace('grove', spot(0, 64, 0));
+    book.addZone(zone('Grove', undefined, 'lumber'));
+    book.setPlace('field', spot(1, 64, 1));
+    book.addSource('wood', 'grove');
+    book.addSource('oak', 'grove');
+    book.addSource('crops', 'field');
+    assert.deepEqual(book.removeZone('grove').sources, []);
+    assert.deepEqual(book.sources().map(s => s.kind), ['place', 'place', 'place']);
+    assert.deepEqual(book.removePlace('grove').sources, ['wood', 'oak']);
+    assert.deepEqual(book.removePlace('field').sources, ['crops']);
+    assert.deepEqual(book.sources(), []);
+    book.addZone(zone('pit', undefined, 'mine'));
+    book.addSource('stone', 'pit');
+    assert.deepEqual(book.removeZone('pit').sources, ['stone']);
+});
+
+test('sources have a limit, a book without them loads as it was, and bad ones make it unreadable', () => {
+    const dir = folder();
+    const file = path.join(dir, 'family.json');
+    const places = { mine: { x: 0, y: 0, z: 0, dimension: 'overworld' } };
+    writeFileSync(file, JSON.stringify({ version: 1, places, zones: [], rules: [] }));
+    const old = open(dir);
+    assert.deepEqual(old.sources(), []);
+    old.addRule('a');
+    assert.ok(!readFileSync(file, 'utf8').includes('sources'));
+
+    const sources = Array.from({ length: 50 }, (_, i) => ({ resource: `thing_${i}`, place: 'mine' }));
+    writeFileSync(file, JSON.stringify({ version: 1, places, sources }));
+    assert.match(open(dir).addSource('wood', 'mine').error, /50 sources already/);
+    // one whose place was taken out by hand is kept in the file and not offered
+    writeFileSync(file, JSON.stringify({ version: 1, places: {}, sources: sources.slice(0, 2) }));
+    const edited = open(dir);
+    assert.ok(edited.enabled, edited.reason);
+    assert.deepEqual(edited.sources(), []);
+    assert.deepEqual(edited.recordedSources()[0], { resource: 'thing_0', place: 'mine', kind: null });
+    assert.equal(edited.digest(), '');
+    assert.ok(edited.removeSource('thing_0', 'mine').ok, 'one that leads nowhere can be taken off');
+    assert.equal(edited.recordedSources().length, 1);
+
+    writeFileSync(file, JSON.stringify({ version: 1, places, sources: [sources[0], { resource: 'oak, spruce', place: 'mine' }] }));
+    assert.match(open(dir).reason, /Source 2 of "sources" is wrong: A resource is a plain word or item name/);
+
+    for (const bad of [{}, ['wood'], [{ resource: 'wood' }], [...sources, sources[0]]]) {
+        writeFileSync(file, JSON.stringify({ version: 1, places, sources: bad }));
+        assert.equal(open(dir).enabled, false, JSON.stringify(bad).slice(0, 60));
+    }
+});
+
+test('the digest says where things come from in one line, and drops the least preferred first', () => {
+    const book = open(folder());
+    book.setPlace('the east forest', spot(500, 70, 0));
+    book.addZone(zone('wood lot', undefined, 'lumber', { tree: 'oak' }));
+    book.addZone(zone('the mine', undefined, 'mine'));
+    book.addSource('wood', 'wood lot');
+    book.addSource('stone', 'the mine');
+    book.addSource('ore', 'the mine');
+    book.addSource('wood', 'the east forest');
+    assert.equal(book.digest(), [
+        'YOUR BASE BOOK (exact)',
+        'Places: the east forest (500, 70, 0)',
+        'Zones: wood lot (lumber: oak); the mine (mine)',
+        'Sources: wood from wood lot (lumber); stone, ore from the mine (mine); wood from the east forest.',
+    ].join('\n'));
+    const short = book.digest(200);
+    assert.ok(short.length <= 200, `${short.length}`);
+    assert.match(short, /Sources: wood from wood lot \(lumber\)/);
+    assert.doesNotMatch(short, /wood from the east forest/);
+    assert.match(short, /use baseInfo\.$/);
 });

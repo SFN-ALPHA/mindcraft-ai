@@ -72,6 +72,24 @@ export const tests = [
         bot.deactivateItem();
     }),
 
+    guarded('guard: a mine zone in a protected zone gives up its stone, not its planks, and stone outside it stays', async (world) => {
+        const { bot, block, fill, teleport, expectBlock } = world;
+        await fill(3, 0, 3, 3, 0, 3, 'stone');
+        await fill(4, 0, 3, 4, 0, 3, 'oak_planks');
+        await fill(5, 0, 3, 5, 0, 3, 'stone');
+        await expectBlock(5, 0, 3, 'stone');
+        await teleport(4, 0, 1);
+        zones = [zone(world, 'home', [1, 0, 1], [7, 2, 5]), zone(world, 'pit', [3, 0, 3], [4, 0, 3], { kind: 'mine' })];
+
+        await bot.dig(block(3, 0, 3));
+        await expectBlock(3, 0, 3, 'air');
+        await assert.rejects(bot.dig(block(4, 0, 3)), /the mine zone "pit" allows digging natural stone, dirt and ore, not oak_planks/);
+        await assert.rejects(bot.dig(block(5, 0, 3)), REFUSED);
+        await sleep(300);
+        assert.equal(block(4, 0, 3).name, 'oak_planks');
+        assert.equal(block(5, 0, 3).name, 'stone');
+    }),
+
     guarded('guard: collecting logs takes the one outside a protected zone and leaves the one inside', async (world) => {
         const { bot, block, fill, gamemode, teleport, expectBlock, count } = world;
         await gamemode('survival');

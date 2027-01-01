@@ -1351,6 +1351,31 @@ for (const [what, replies] of [
     });
 }
 
+test('an owner\'s turn that a guest\'s words hold back uses no work area, and one of the owner\'s own does', async () => {
+    const agent = await makeAgent();
+    agent.access.allow('Alex');
+    const wait = commandBlock('stay', { seconds: 1 });
+    // the first step is taken before the guest's words have reached the turn, the second one after
+    slowModel(agent, { guest: Array(40).fill(commandBlock('whoCanTalk')),
+        owner: [wait, commandBlock('stay', { seconds: 5 })] });
+    await agent.respondFunc('Alex', 'who can talk to you?');
+    await until(() => agent.prompting === 1, 'the guest to be answered');
+    await agent.respondFunc('Steve', 'wait here a second');
+    const waiting = () => agent.actions.executing && agent.actions.currentActionLabel === 'action:stay';
+    await until(() => waiting() && !agent.access.mayUseWorkAreas(), 'the held wait', 8000);
+    assert.equal(agent.access.guestWork(), false, 'it is still the owner\'s errand');
+    await agent.access.revoke('Alex');
+    await typed(agent, 'Steve', 'stop');
+
+    const alone = await makeAgent();
+    alone.script = [wait];
+    const asked = alone.handleMessage('Steve', 'wait here a second');
+    await running(alone, 'action:stay');
+    assert.equal(alone.access.mayUseWorkAreas(), true);
+    await typed(alone, 'Steve', 'stop');
+    await ends(alone, asked);
+});
+
 // a model for guests' turns that answers by which of them it is, in the order they were first asked about
 function guestTurns(agent, answer) {
     const turns = [], asked = [];

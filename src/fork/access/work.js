@@ -31,8 +31,8 @@ export class Work {
 
     /**
      * Runs a command so that an action it starts is recorded as the claim says.
-     * @param {{guest: string|null, own: boolean, what: string}} claim - who asks, whether on a turn of the bot's own,
-     *     and what for: the command and what it is about.
+     * @param {{guest: string|null, held?: boolean, own: boolean, what: string}} claim - who asks, whether a guest's
+     *     words hold that turn back, whether it is one of the bot's own, and what for: the command and what it is about.
      */
     as(claim, perform) {
         return this.asker.run(claim, perform);
@@ -43,9 +43,10 @@ export class Work {
         const run = actions.runAction.bind(actions);
         actions.runAction = async (label, fn, options) => {
             if (label.startsWith('mode:')) return run(label, fn, options);
-            const claim = this.asker.getStore() ?? { guest: null, own: false, what: label };
+            const claim = this.asker.getStore() ?? { guest: null, held: false, own: false, what: label };
             const back = claim.own ? this.carriesOn(claim.what) : null;
-            const job = { guest: back ? back.guest : claim.guest, what: claim.what, dropped: false };
+            const { guest, held } = back ?? claim;
+            const job = { guest, held: !!held, what: claim.what, dropped: false };
             // a guest's action does not cut in on anyone else's, whatever the table says about its command
             if (job.guest && this.busy()) return notStarted('Not started: I am in the middle of something that no guest asked for.');
             // a few asked at once read as a loop to the action manager, which then ends the process
@@ -83,10 +84,10 @@ export class Work {
         };
     }
 
-    remember({ guest, what }) {
+    remember({ guest, held, what }) {
         const whose = guest ? 'guest' : 'owner';
         this.cuts.delete(whose); // so that it is the newest
-        this.cuts.set(whose, { guest, what, until: this.now() + CUT_MS });
+        this.cuts.set(whose, { guest, held, what, until: this.now() + CUT_MS });
     }
 
     /** The action cut short that this would go back to, or null. */
@@ -107,6 +108,11 @@ export class Work {
     /** Whether the action running now is a guest's. One that waits, or a mode saving the bot's life, is not. */
     guest() {
         return !!this.running?.guest;
+    }
+
+    /** Whether the action running now was asked for on a turn that a guest's words hold back, and is not a guest's. */
+    held() {
+        return !!this.running?.held;
     }
 
     /** Forgets what was cut short. A guest does not make the bot forget work that is not a guest's. */

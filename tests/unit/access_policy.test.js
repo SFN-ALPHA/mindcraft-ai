@@ -27,7 +27,7 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
     const closed = ['!think', '!thoughts', '!thought', '!newAction', '!goal', '!endGoal', '!setMode', '!setTimer', '!restart', '!stfu', '!clearChat',
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate',
         '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel', '!rememberPlace',
-        '!forgetPlace', '!protectArea', '!markZone', '!unmarkZone', '!addRule', '!removeRule', '!allowUser',
+        '!forgetPlace', '!protectArea', '!allowArea', '!markZone', '!unmarkZone', '!setSource', '!removeSource', '!addRule', '!removeRule', '!allowUser',
         '!revokeUser', '!fillBlocks', '!placeHere', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
         '!takeFromChest', '!clearFurnace', '!tradeWithVillager'];
     for (const command of closed)
@@ -99,6 +99,10 @@ test('a death is told without the names somebody chose', () => {
 test('the refusal says why and who can', () => {
     assert.equal(guest('!protectArea'), 'Refused: Alex is a guest and guests cannot change the base\'s zones. Only Steve can.');
     assert.equal(guest('!newAction'), 'Refused: Alex is a guest and guests cannot have me write and run new code. Only Steve can.');
+    assert.equal(guest('!allowArea'), 'Refused: Alex is a guest and guests cannot change the base\'s zones. Only Steve can.');
+    for (const command of ['!setSource', '!removeSource'])
+        assert.equal(guest(command), 'Refused: Alex is a guest and guests cannot change where things come from. Only Steve can.');
+    for (const command of ['!sources', '!permissionsAt']) assert.equal(guest(command), undefined, command);
     assert.equal(guest('!remember'), 'Refused: Alex is a guest and guests cannot change what I remember. Only Steve can.');
     assert.equal(guest('!allowUser'), 'Refused: Alex is a guest and guests cannot change who I listen to. Only Steve can.');
 });
@@ -171,4 +175,12 @@ test('after a guest has spoken, an owner\'s turn and the bot\'s own keep to a gu
     assert.equal(as('owner', '!stop', { busy: true }), undefined, 'the owner stops what they like');
     assert.match(as('owner', '!allowUser', { held: 'Alex' }), /has spoken since Steve did/);
     assert.equal(as('owner', '!revokeUser', { held: 'Alex' }), undefined, 'taking access away is never held back');
+});
+
+test('what opens protected ground or ends a protection is never done on the bot\'s own turn', () => {
+    for (const command of ['!allowArea', '!markZone', '!unmarkZone']) {
+        assert.equal(as('self', command), 'Refused: zones are changed only when Steve asks, never on my own. Ask Steve.', command);
+        assert.equal(as('owner', command), undefined, command);
+    }
+    assert.equal(as('self', '!protectArea'), undefined);
 });

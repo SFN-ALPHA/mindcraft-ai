@@ -79,8 +79,9 @@ export class Agent {
 
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
-        // fork: nothing is dug or placed in a protected zone, and a guest's errand digs and builds no way through
-        installGuard(this.bot, () => this.base.guardZones(), { mayTunnel: () => !this.access.guestWork() });
+        // fork: nothing is dug or placed in a protected zone, and a guest's errand digs and builds no way through and uses no work area
+        installGuard(this.bot, () => this.base.guardZones(),
+            { mayTunnel: () => !this.access.guestWork(), mayUseWorkAreas: () => this.access.mayUseWorkAreas() });
         watchAggro(this.bot);
         installReflexes(this.bot);
         

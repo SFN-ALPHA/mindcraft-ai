@@ -21,7 +21,7 @@ If `only_chat_with` is empty, access control is off: everyone is heard, as upstr
 
 | Commands | Guests |
 | --- | --- |
-| The queries, the template readers, `!baseInfo`, `!whoCanTalk` | Yes |
+| The queries, the template readers, `!baseInfo`, `!sources`, `!permissionsAt`, `!whoCanTalk` | Yes |
 | `!stop`, `!goTo`, `!goToPlace`, `!follow`, `!moveAway`, `!goToSurface`, `!lookAt`, `!viewChest`, `!showVillagerTrades` | Yes |
 | `!consume`, `!equip`, `!putInChest`, `!craftRecipe`, `!smeltItem` | Yes |
 | `!givePlayer` | To themselves only |
@@ -33,6 +33,10 @@ If `only_chat_with` is empty, access control is off: everyone is heard, as upstr
 A guest also may not take the bot from work that no guest asked for: while such an action runs or waits, their commands that move the bot, `!stop` among them, are refused, and no action of theirs starts. The same goes for a turn a guest's words hold back (below). The bot's own modes do not count as work, and a guest's `!stop` leaves them be: it ends what guests asked for, and nothing that starts while that winds down.
 
 While a guest's action runs, the bot only walks: no path step, and no skill, digs or places to make a way, so a walk that would need it fails. The blocks a guest asks to have collected are still dug.
+
+**A guest cannot use the base's work areas.** The lumber, mine and build zones of the base book are the owner's leave: in protected ground nothing is dug or placed in them for a guest, or in an action of a turn that a guest's words hold back. Farm zones are worked as ever.
+
+On a turn of the bot's own (a goal, a system event) `!allowArea`, `!markZone` and `!unmarkZone` are refused: they open protected ground or end a protection, which only an owner's word may do. `!protectArea` only adds protection and stays.
 
 Of the commands a guest types, one a second is taken and the others are dropped without an answer, and a guest has two actions under way at most. Commands in quick succession read as a loop to the bot, which ends its process. Nothing from long-term memory, pinned memories included, is put in the prompt of a guest's turn, or of a turn held by a guest (below).
 

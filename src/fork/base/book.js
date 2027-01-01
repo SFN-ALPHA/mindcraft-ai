@@ -1,4 +1,4 @@
-// The base book: named places, zones and standing rules, exactly as they were given, one JSON file per world. It
+// The base book: named places, zones, standing rules and sources, exactly as they were given, one JSON file per world. It
 // never passes through the model's memory summary. The file may be edited by hand, so it is read again before every
 // change, and one that can't be understood is never written over.
 // No method throws: those that change the book answer { ok: true, ... } or { ok: false, error }.
@@ -7,14 +7,18 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rm
 import path from 'node:path';
 import agent_settings from '../../agent/settings.js';
 import { WORLD_NAME } from '../memory/service.js';
+import { TREES, treeSpecies } from './zones.js';
 
-export const ZONE_KINDS = ['protected', 'farm', 'storage'];
+export const ZONE_KINDS = ['protected', 'farm', 'lumber', 'mine', 'build', 'storage'];
 
 const VERSION = 1;
 // so that a confused model can't fill the prompt or the disk
 const MAX_PLACES = 200;
 const MAX_ZONES = 100;
 const MAX_RULES = 20;
+const MAX_SOURCES = 50;
+const RESOURCE_CHARS = 40;
+const KNOWN_SHOWN = 30;
 const NAME_CHARS = 32;
 const RULE_CHARS = 200;
 const MAX_SPAN = 512; // blocks of a zone along x and z
@@ -30,7 +34,7 @@ const EVERYTHING = Object.freeze({
 const frozen = (zone) => Object.freeze({ ...zone, box: Object.freeze(zone.box.map(corner => Object.freeze(corner))) });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const emptyBook = () => ({ places: new Map(), zones: [], rules: [], extra: {} });
+const emptyBook = () => ({ places: new Map(), zones: [], rules: [], sources: [], extra: {} });
 const same = (a, b) => a.toLowerCase() === String(b).trim().toLowerCase();
 const placeNamed = (places, name) => [...places.keys()].find(key => same(key, name));
 
@@ -66,7 +70,7 @@ function checkZone(zone) {
     if (!isObject(zone)) throw new Error('A zone must be an object.');
     const name = checkName(zone.name);
     if (!ZONE_KINDS.includes(zone.kind))
-        throw new Error(`The kind of a zone must be protected, farm or storage, not ${JSON.stringify(zone.kind)}.`);
+        throw new Error(`The kind of a zone must be ${ZONE_KINDS.slice(0, -1).join(', ')} or ${ZONE_KINDS.at(-1)}, not ${JSON.stringify(zone.kind)}.`);
     const { box } = zone;
     if (!Array.isArray(box) || box.length !== 2 || !box.every(corner => Array.isArray(corner) && corner.length === 3))
         throw new Error('The box of a zone must be two corners, each [x, y, z].');
@@ -82,7 +86,40 @@ function checkZone(zone) {
         if (zone.kind !== 'farm') throw new Error('Only a farm zone can have a crop.');
         checked.crop = checkText(zone.crop, 'A crop', NAME_CHARS);
     }
+    if (zone.tree !== undefined) {
+        if (zone.kind !== 'lumber') throw new Error('Only a lumber zone can have a tree.');
+        checked.tree = checkText(zone.tree, 'A tree', NAME_CHARS);
+    }
     return checked;
+}
+
+// one plain word or item name, so that 'Iron Ore' and iron_ore are the same resource
+function checkResource(value) {
+    const text = typeof value === 'string' ? value.trim().toLowerCase().replace(/^minecraft:/, '').replace(/ +/g, '_') : '';
+    if (!/^[a-z0-9_]+$/.test(text) || text.length > RESOURCE_CHARS)
+        throw new Error(`A resource is a plain word or item name, like wood, stone or iron_ore, of at most ${RESOURCE_CHARS} characters.`);
+    return text;
+}
+
+function checkSource(source) {
+    if (!isObject(source)) throw new Error('A source must be an object.');
+    return { ...source, resource: checkResource(source.resource), place: checkName(source.place) };
+}
+
+// the zone or place of a name, as { name, kind }, or null. A zone of the name goes first: its kind says more
+function siteNamed({ places, zones }, name) {
+    const zone = zones.find(other => same(other.name, name));
+    if (zone) return { name: zone.name, kind: zone.kind };
+    const place = placeNamed(places, name);
+    return place === undefined ? null : { name: place, kind: 'place' };
+}
+
+// drops the sources of a name that is now neither a place nor a zone, and answers what they were sources of
+function dropSources(book, name) {
+    if (siteNamed(book, name)) return [];
+    const gone = book.sources.filter(source => same(source.place, name));
+    book.sources = book.sources.filter(source => !gone.includes(source));
+    return gone.map(source => source.resource);
 }
 
 // the book a file's text holds, or a throw if it is not one
@@ -91,12 +128,13 @@ function parseBook(json) {
     if (!isObject(data)) throw new Error('It does not hold a JSON object.');
     if (data.version !== VERSION)
         throw new Error(`Its version is ${JSON.stringify(data.version)}, and only ${VERSION} is known.`);
-    const { places = {}, zones = [], rules = [], ...extra } = data;
+    const { places = {}, zones = [], rules = [], sources = [], ...extra } = data;
     delete extra.version;
-    if (!isObject(places) || !Array.isArray(zones) || !Array.isArray(rules))
-        throw new Error('"places" must be an object, and "zones" and "rules" lists.');
+    if (!isObject(places) || !Array.isArray(zones) || !Array.isArray(rules) || !Array.isArray(sources))
+        throw new Error('"places" must be an object, and "zones", "rules" and "sources" lists.');
     if (Object.keys(places).length > MAX_PLACES || zones.length > MAX_ZONES || rules.length > MAX_RULES)
         throw new Error(`It holds more than ${MAX_PLACES} places, ${MAX_ZONES} zones or ${MAX_RULES} rules.`);
+    if (sources.length > MAX_SOURCES) throw new Error(`It holds more than ${MAX_SOURCES} sources.`);
 
     const book = { ...emptyBook(), extra };
     for (const [name, place] of Object.entries(places)) {
@@ -111,6 +149,14 @@ function parseBook(json) {
         book.zones.push(checked);
     }
     book.rules = rules.map(rule => checkText(rule, 'A rule', RULE_CHARS));
+    book.sources = sources.map((source, i) => {
+        try {
+            return checkSource(source);
+        } catch (err) {
+            // the whole book is closed over it, so say which to mend
+            throw new Error(`Source ${i + 1} of "sources" is wrong: ${err.message}`);
+        }
+    });
     return book;
 }
 
@@ -130,8 +176,9 @@ const unusable = (file, err) =>
     `${file} can't be used and is left as it is until it is repaired (${err.message.replace(/\.$/, '')})`;
 
 // written beside the file and moved over it, so that a crash during a save leaves the old one whole
-function writeBook(file, { places, zones, rules, extra }) {
-    const data = { version: VERSION, places: Object.fromEntries(places), zones, rules, ...extra };
+function writeBook(file, { places, zones, rules, sources, extra }) {
+    const data = { version: VERSION, places: Object.fromEntries(places), zones, rules,
+        ...(sources.length > 0 && { sources }), ...extra };
     mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;
     const fd = openSync(temporary, 'w');
@@ -182,10 +229,35 @@ export class BaseBook {
         return this.data !== null;
     }
 
-    /** The zones, as copies: { name, kind, crop (farms only, if known), dimension, box: [low, high] }. */
+    /**
+     * The zones, as copies: { name, kind, dimension, box: [low, high] }, with the crop of a farm or the tree of a
+     * lumber zone if one was given.
+     */
     zones() {
-        return (this.data?.zones ?? []).map(({ name, kind, crop, dimension, box }) =>
-            ({ name, kind, ...(crop !== undefined && { crop }), dimension, box: box.map(corner => [...corner]) }));
+        return (this.data?.zones ?? []).map(({ name, kind, crop, tree, dimension, box }) =>
+            ({ name, kind, ...(crop !== undefined && { crop }), ...(tree !== undefined && { tree }), dimension,
+                box: box.map(corner => [...corner]) }));
+    }
+
+    /**
+     * Every source recorded, best first, as copies: { resource, place, kind }, kind being the zone's or 'place', and
+     * null for one whose place is no longer in the book (the file was edited).
+     */
+    recordedSources() {
+        return (this.data?.sources ?? []).map(({ resource, place }) => {
+            const site = siteNamed(this.data, place);
+            return { resource, place: site?.name ?? place, kind: site?.kind ?? null };
+        });
+    }
+
+    /** Where resources come from: those recorded whose place is still in the book. */
+    sources() {
+        return this.recordedSources().filter(source => source.kind !== null);
+    }
+
+    /** The sources as the materials planner takes them (context.sources). */
+    plannerSources() {
+        return this.sources().map(({ resource, place, kind }) => ({ resource, where: place, kind }));
     }
 
     /**
@@ -260,14 +332,18 @@ export class BaseBook {
             if (old === undefined) throw new Error(`There is no place called ${name}.`);
             const place = book.places.get(old);
             book.places.delete(old);
-            return { name: old, place };
+            return { name: old, place, sources: dropSources(book, old) };
         });
     }
 
     /** Adds a zone. One of the same name is not replaced, so that no protection shrinks by accident. */
-    addZone({ name, kind, crop, dimension, box }) {
+    addZone({ name, kind, crop, tree, dimension, box }) {
         return this.change(book => {
-            const zone = checkZone({ name, kind, ...(crop && { crop }), dimension, box });
+            const zone = checkZone({ name, kind, ...(crop && { crop }), ...(tree && { tree: treeSpecies(tree) ?? tree }),
+                dimension, box });
+            // not checked when the file is read: a book from a later version must not become unreadable over it
+            if (zone.tree !== undefined && !TREES.includes(zone.tree))
+                throw new Error(`${zone.tree} is no kind of tree I know. Use one of: ${TREES.join(', ')}.`);
             if (book.zones.some(other => same(other.name, zone.name)))
                 throw new Error(`There is already a zone called ${zone.name}. Unmark it first, or use another name.`);
             if (book.zones.length >= MAX_ZONES)
@@ -281,7 +357,8 @@ export class BaseBook {
         return this.change(book => {
             const index = book.zones.findIndex(zone => same(zone.name, name));
             if (index < 0) throw new Error(`There is no zone called ${name}.`);
-            return { zone: book.zones.splice(index, 1)[0] };
+            const [zone] = book.zones.splice(index, 1);
+            return { zone, sources: dropSources(book, zone.name) };
         });
     }
 
@@ -303,9 +380,40 @@ export class BaseBook {
         });
     }
 
+    /** Records that a resource comes from a place or zone of the book, after those already recorded for it. */
+    addSource(resource, place) {
+        return this.change(book => {
+            const wanted = checkResource(resource);
+            const site = siteNamed(book, place);
+            if (!site) {
+                const known = [...new Set([...book.places.keys(), ...book.zones.map(zone => zone.name)])];
+                const more = known.length > KNOWN_SHOWN ? ' and others' : '';
+                throw new Error(`There is no place or zone called ${place}. ${known.length > 0
+                    ? `Known: ${known.slice(0, KNOWN_SHOWN).join(', ')}${more}.`
+                    : 'The base book has none yet: save the place first.'}`);
+            }
+            if (book.sources.some(source => source.resource === wanted && same(source.place, site.name)))
+                throw new Error(`It is already recorded that ${wanted} comes from ${site.name}.`);
+            if (book.sources.length >= MAX_SOURCES)
+                throw new Error(`There are ${MAX_SOURCES} sources already, which is the most. Remove one first.`);
+            book.sources.push({ resource: wanted, place: site.name });
+            return { resource: wanted, place: site.name, kind: site.kind };
+        });
+    }
+
+    removeSource(resource, place) {
+        return this.change(book => {
+            const wanted = checkResource(resource);
+            const index = book.sources.findIndex(source => source.resource === wanted && same(source.place, place));
+            if (index < 0) throw new Error(`No source of ${wanted} at ${place} is recorded.`);
+            const [source] = book.sources.splice(index, 1);
+            return { resource: source.resource, place: source.place };
+        });
+    }
+
     /**
-     * What the prompt says of the book, '' when there is nothing to say. Places and zones are left out to keep
-     * within the limit, rules never are.
+     * What the prompt says of the book, '' when there is nothing to say. Places, zones and sources are left out to
+     * keep within the limit, rules never are.
      */
     digest(limit = 600) {
         // said in every prompt, so that the model can explain the refusals and tell the owner
@@ -313,31 +421,45 @@ export class BaseBook {
             return `YOUR BASE BOOK CAN'T BE READ: ${this.reason}. Until it is repaired you may not dig or place any block. Tell your employer.`;
         const places = Object.entries(this.places()).map(([name, { dimension, x, y, z }]) =>
             `${name} (${x}, ${y}, ${z}${dimension === 'overworld' ? '' : ` in ${dimension}`})`);
-        const zones = this.zones().map(({ name, kind, crop }) => `${name} (${kind}${crop ? `: ${crop}` : ''})`);
+        const zones = this.zones().map(({ name, kind, crop, tree }) =>
+            `${name} (${kind}${crop ?? tree ? `: ${crop ?? tree}` : ''})`);
+        // neighbours from one spot are said together. Only neighbours, so that the order of preference stays
+        const runs = [];
+        for (const { resource, place, kind } of this.sources()) {
+            if (runs.at(-1)?.place === place) runs.at(-1).resources.push(resource);
+            else runs.push({ place, kind, resources: [resource] });
+        }
+        const sources = runs.map(({ resources, place, kind }) =>
+            `${resources.join(', ')} from ${place}${kind === 'place' ? '' : ` (${kind})`}`);
         const rules = this.rules().map((rule, i) => `${i + 1}. ${rule}`);
-        if (places.length + zones.length + rules.length === 0) return '';
+        if (places.length + zones.length + sources.length + rules.length === 0) return '';
 
-        const shown = [[], []];
+        const all = [places, zones, sources];
+        const shown = [[], [], []];
         const write = () => [
             'YOUR BASE BOOK (exact)',
             shown[0].length > 0 && `Places: ${shown[0].join('; ')}`,
             shown[1].length > 0 && `Zones: ${shown[1].join('; ')}`,
+            shown[2].length > 0 && `Sources: ${shown[2].join('; ')}.`,
             rules.length > 0 && `Standing rules:\n${rules.join('\n')}`,
-            shown[0].length + shown[1].length < places.length + zones.length && MORE,
+            shown.flat().length < all.flat().length && MORE,
         ].filter(Boolean).join('\n');
-        // a place and a zone by turns, so that many of one do not hide all of the other
-        const all = [places, zones];
+        // a place, a zone and a source by turns, so that many of one do not hide all of the others
         const turns = [];
-        for (let i = 0; i < Math.max(places.length, zones.length); i++)
-            for (const kind of [0, 1]) if (i < all[kind].length) turns.push([kind, all[kind][i]]);
+        for (let i = 0; i < Math.max(...all.map(list => list.length)); i++)
+            for (const kind of [0, 1, 2]) if (i < all[kind].length) turns.push([kind, all[kind][i]]);
         for (const [kind, entry] of turns) shown[kind].push(entry);
         if (write().length <= limit) return write();
 
-        shown[0] = [];
-        shown[1] = [];
+        shown.forEach(list => { list.length = 0; });
+        // a source is not shown without the ones preferred to it
+        let cut = false;
         for (const [kind, entry] of turns) {
+            if (kind === 2 && cut) continue;
             shown[kind].push(entry);
-            if (write().length > limit) shown[kind].pop();
+            if (write().length <= limit) continue;
+            shown[kind].pop();
+            cut ||= kind === 2;
         }
         return write();
     }

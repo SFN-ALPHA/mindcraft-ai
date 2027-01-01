@@ -148,7 +148,7 @@ The design, including parts not built yet, is in [design/memory.md](design/memor
 ### The base book and the block guard: `src/fork/base/`
 
 - `book.js` (`BaseBook`, `agent.base`) keeps named places, zones and standing rules in one JSON file per world, `bots/<name>/base/<world>.json`. It may be edited by hand: it is read again before every change, replaced whole on every save, and never written over when it can't be understood. `digest` is what `$BASE` puts in the prompt.
-- `zones.js` is the pure part of the guard: which zones hold a position, and whether a block may be dug or placed there, with the exception for a farm's own crop.
+- `zones.js` is the pure part of the guard: which zones hold a position, and whether a block may be dug or placed there, with the exceptions for the work of a farm, lumber, mine or build zone.
 - `guard.js` (`installGuard`) wraps the bot's own block-changing functions (`dig`, the placing functions, tools and buckets used on blocks), so that commands, skills, plugins and generated code are all bound, and filters the pathfinder's moves so that no step digs or places in a protected zone. A book that can't be read protects everything.
 
 See [design/base-book.md](design/base-book.md) and [design/guard.md](design/guard.md).
@@ -164,7 +164,7 @@ See [design/access.md](design/access.md).
 
 ### Commands: `src/fork/commands/`
 
-`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!unmarkZone`, `!addRule`, `!removeRule` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
+`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!allowArea`, `!unmarkZone`, `!addRule`, `!removeRule`, `!setSource`, `!removeSource`, `!sources`, `!permissionsAt` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
 
 ### Structure templates: `src/fork/templates/`
 
