@@ -35,7 +35,7 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 | 2 | Memory | A dated journal, recall over the journal and saved histories, resumable jobs, safe writes of `memory.json`; and structure memory: capture a build as a template and describe it. See [design/structures.md](design/structures.md) | Store, template capture, the turn archive, the memory commands and recall built and merged. The job log, zone snapshots and fact extraction are not built |
 | 3 | Storage | Plan Milestone 2 | Not started |
 | 4 | Farming | Plan Milestone 3 | Not started |
-| 5 | Building from templates | Build a template anywhere, turned or mirrored, with materials from storage; edit templates on request; design new ones; repair a build from its snapshot; the skill book | Not planned in detail |
+| 5 | Building from templates | Build a template anywhere, turned or mirrored, with materials from storage; edit templates on request; design new ones; repair a build from its snapshot; the skill book | Designed as a collaboration with the owner in [design/structures.md](design/structures.md): the bot tells a build from its surroundings, asks about what is in doubt, reads it back before saving, surveys the site, and asks before it changes the ground. Not started |
 | 6 | Examples and bounded autonomy | Plan Milestone 4, with the persona prompt and examples tuned for the local model | Not started |
 | 7 | Chest room organizing | `!sortStorage`: move misplaced items to their chest and merge partial stacks | Not planned in detail |
 | 8 | Mining zones | A `mine` zone kind and `!mineZone`, which never leaves its box | Not planned in detail |
