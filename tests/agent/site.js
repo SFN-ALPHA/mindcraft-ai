@@ -154,7 +154,8 @@ export function makeContext(bot, site) {
             const pos = at(x, y, z);
             await command(`/tp ${player} ${pos.x + 0.5} ${pos.y} ${pos.z + 0.5}`);
             if (player === bot.username) {
-                await waitFor(() => bot.entity.position.distanceTo(pos.offset(0.5, 0, 0.5)) < 1, 3000, 'teleport');
+                // ten seconds: the first teleport to ground that is not loaded yet takes several on a busy machine
+                await waitFor(() => bot.entity.position.distanceTo(pos.offset(0.5, 0, 0.5)) < 1, 10000, 'teleport');
                 await sleep(250);
             }
         },

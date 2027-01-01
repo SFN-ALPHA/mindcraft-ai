@@ -1,6 +1,6 @@
 # Storage registry
 
-The registry is the record of the chest room: which chests there are, what their signs say and what was in them when last counted. Where each item goes and where to fetch it from is decided by rules in code, never by the model. The code is `src/fork/storage/`. It touches neither the game nor a model; reading signs, opening chests and the commands are separate work that calls it.
+The registry is the record of the chest room: which chests there are, what their signs say and what was in them when last counted. Where each item goes and where to fetch it from is decided by rules in code, never by the model. The code is `src/fork/storage/`. The registry touches neither the game nor a model: `world.js` reads signs and opens chests (see "Reading the room"), and the commands are separate work that calls both.
 
 ## The file
 
@@ -41,3 +41,19 @@ The default categories are in `categories.json`. Every item is in exactly one; w
 - **Scans:** a sign wins over a hand label if it names something. A chest not seen in a zone that was scanned is marked missing and left out of plans and totals; it is dropped only when the caller says so.
 - **Report:** sorted by item, with what is below target, in the wrong chest or full, and at most about 1,500 characters. When it is too long the largest totals go first, so that what is short stays.
 - **Suggestions:** an unlabelled chest is offered the item or category that holds at least 70% of its contents, otherwise `misc`; an empty one gets nothing.
+
+## Reading the room
+
+`world.js` looks at the game and gives the registry what it takes. No function there throws, and none digs or places a block.
+
+| Function | Answers |
+| --- | --- |
+| `findContainers(bot, box, dimension)` | `{ containers, complete }` for `recordScan`, plus `error` if the box could not be read |
+| `countContainer(bot, positions)` | `{ ok, size, slots }` for `recordAudit`, or `{ ok: false, error }` |
+| `depositInto(bot, positions, items)`, `withdrawFrom(...)` | `{ ok, moved, audit }`, or `{ ok: false, error }`; `items` is `{ name: count }` |
+
+- **Containers:** chests, trapped chests and barrels. A double chest is paired by its block state and returned whole, even if only half of it is in the box.
+- **Labels:** the first line that says something, front before back, from a wall sign on the container (on the front first); else a standing or hanging sign directly above it; else a wall sign on the block above, unless that block is a container. With no sign, the name of the item in a frame on the container or directly above it.
+- **`complete`:** pass the box to `recordScan` as a zone only when it is true. It is false if part of the box was not loaded, or a container was left out because its other half or the places its sign could be were not loaded, or because it has no sign and is more than 32 blocks away, too far to be sure a frame on it was sent.
+- **Walking:** to where the chest can be seen, through doors but without digging or building. A chest that can only be reached that way is answered with a sentence.
+- **Moving:** only what is held and fits; what was not moved is not in `moved`. `audit` is read from the open chest, so record it instead of calling `deposit` or `withdraw`.

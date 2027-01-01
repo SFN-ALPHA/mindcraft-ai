@@ -15,6 +15,7 @@ import { tests as skill_tests } from './skills.tests.js';
 import { tests as sandbox_tests } from './sandbox.tests.js';
 import { tests as agent_tests } from './agent.tests.js';
 import { tests as template_tests } from './templates.tests.js'; // fork: structure templates
+import { tests as storage_tests } from './storage.tests.js'; // fork: the chest room
 import { tests as memory_tests } from './memory.tests.js'; // fork: long-term memory
 import { tests as base_tests } from './base.tests.js'; // fork: the base book
 import { tests as guard_tests } from './guard.tests.js'; // fork: the block guard
@@ -41,7 +42,7 @@ const HOME = [2, 0, 2];
 const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
     (!argv.filter || test.name.toLowerCase().includes(argv.filter.toLowerCase())));
-const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests
+const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests, ...storage_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests, storage_tests
 const selected_agent_tests = select([...agent_tests, ...access_tests, ...door_agent_tests], 'agent'); // fork: access_tests, door_agent_tests
 const failures = [];
 let passed = 0;

@@ -7,7 +7,8 @@ import { readFileSync } from 'fs';
 import { sleep, waitFor } from './site.js';
 import { commandBlock } from '../../src/agent/commands/index.js';
 
-const code = (source) => '```\n' + source + '\n```';
+// a scripted program ends with the check the coder asks of every program, unless a test is about a program without one
+const code = (source, check = "log(bot, 'CHECK PASSED: read it back.');") => '```\n' + source + (check ? '\n' + check : '') + '\n```';
 // what the model writes to use a command
 const use = (name, params) => commandBlock(name, params);
 const xyz = (pos) => `${pos.x}, ${pos.y}, ${pos.z}`;
@@ -184,14 +185,31 @@ export const tests = [
         name: 'asks for new code when the code throws, and shows the error',
         rules: ({ at }) => [
             { match: 'place some coal', respond: use('newAction', { prompt: 'Place a coal block.' }) },
+            // first: the summary at the end tells of the run that threw as well
+            { match: 'CHECK PASSED: read it back', respond: 'Placed the coal.' },
             { match: 'Code generation started', respond: code('await skills.wait(bot, 10);\nthrow new Error("the first try always fails");') },
             { match: 'THREW ERROR: Error: the first try always fails', respond: code(`await skills.placeBlock(bot, 'coal_block', ${xyz(at(5, 0, 2))});`) },
-            { match: 'Agent wrote this code', respond: 'Placed the coal.' },
         ],
         run: async ({ agent, expectBlock }) => {
             agent.say('place some coal');
             await agent.expectOutput(/Placed the coal/, 30000);
             await expectBlock(5, 0, 2, 'coal_block');
+        }
+    },
+    {
+        name: 'a program that did not check its work is asked to, and a failed check is put right',
+        rules: ({ at }) => [
+            { match: 'place some clay', respond: use('newAction', { prompt: 'Place a clay block.' }) },
+            { match: 'Code generation started', respond: code('await skills.wait(bot, 10);', null) },
+            // first: the summary at the end holds the failed line too
+            { match: 'CHECK PASSED: clay is there', respond: 'The clay is placed and checked.' },
+            { match: 'did not check its result', respond: code(`const found = bot.blockAt(new Vec3(${xyz(at(5, 0, 2))}))?.name;\nawait skills.wait(bot, 10);`, "log(bot, 'CHECK FAILED: asked for clay, found ' + found + '.');") },
+            { match: 'CHECK FAILED: asked for clay', respond: code(`await skills.placeBlock(bot, 'clay', ${xyz(at(5, 0, 2))});`, "log(bot, 'CHECK PASSED: clay is there.');") },
+        ],
+        run: async ({ agent, expectBlock }) => {
+            agent.say('place some clay');
+            await agent.expectOutput(/The clay is placed and checked/, 40000);
+            await expectBlock(5, 0, 2, 'clay');
         }
     },
     {

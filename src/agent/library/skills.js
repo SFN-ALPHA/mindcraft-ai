@@ -3112,6 +3112,7 @@ function chestCells(bot, chest) {
 
 /** The block that keeps a chest shut, if any: a whole solid block on top of either half. */
 function chestBlocker(bot, chest) {
+    if (chest.name === 'barrel') return null; // fork: a barrel opens whatever is on it
     for (const cell of chestCells(bot, chest)) {
         const above = bot.blockAt(cell.offset(0, 1, 0));
         const s = above?.shapes;
@@ -3138,13 +3139,14 @@ function nearbyChests(bot, range = 32, count = 8) {
 }
 
 /** Goes to a chest and opens it. Says why and returns null when it will not open: shut by a block, or out of reach. */
-async function openChest(bot, chest) {
+export async function openChest(bot, chest, walk = null) { // fork: storage walks its own way, without digging
     const blocker = chestBlocker(bot, chest);
     if (blocker) {
         log(bot, `The chest at ${chest.position} cannot be opened: the ${blocker.name} on top of it keeps it shut.`);
         return null;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+    if (walk) await walk(); // fork: storage
+    else await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
     if (bot.interrupt_code) return null;
     if (!withinReach(bot, chest, 5)) {
         log(bot, `Could not get to the chest at ${chest.position}.`);
@@ -3165,7 +3167,7 @@ function nearestOpenableChest(bot) {
 }
 
 /** (y2d) How many more of an item fit: on the stacks of it that are not whole, and in the empty slots. */
-function roomFor(stacks, empty_slots, itemName, stackSize) {
+export function roomFor(stacks, empty_slots, itemName, stackSize) {
     return empty_slots * stackSize + stacks.filter(stack => stack.name === itemName).reduce((sum, stack) => sum + Math.max(0, stackSize - stack.count), 0);
 }
 
