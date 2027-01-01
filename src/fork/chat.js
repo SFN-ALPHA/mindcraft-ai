@@ -52,13 +52,15 @@ function cut(message, room) {
     return parts.filter(part => part);
 }
 
-// A vanilla server counts 20 for a message, takes 1 off a tick and kicks above 200: about eleven messages at once
-const BURST = 4;
+// A vanilla server counts 20 for a message, takes 1 off a tick and kicks above 200: about eleven messages at once.
+// Six leaves room for the few lines that do not go through the queue
+const BURST = 6;
 const GAP_MS = 1100;
 
 /**
  * Sends messages in the order given, and no faster than a server takes them: the first few of a burst at once, then
- * one every `gap`. The allowance for a burst comes back one per `gap`. Nothing is dropped.
+ * one every `gap`. The allowance for a burst comes back one per `gap`. Nothing is dropped. Whispers that are waiting
+ * for one player share a packet where they fit, so a busy minute does not leave the answers a long way behind.
  */
 export class Pacer {
     /** @param {Object} [options] - for tests: timers, now and log. */
@@ -70,9 +72,29 @@ export class Pacer {
         this.waiting = false;
     }
 
-    push(send) {
-        this.queue.push(send);
+    /**
+     * @param {(text?: string) => void} send - sends the message; given the text when there is a `joins`.
+     * @param {{to: string, text: string, room: number}} [joins] - a whisper: who to, its text, and how much one
+     * packet to them holds. Waiting texts to one player are sent as one, a space between them, in their order.
+     */
+    push(send, joins = null) {
+        this.queue.push({ send, ...joins });
         if (!this.waiting) this.drain();
+    }
+
+    // the head of the queue, with the texts behind it that are for the same player and fit in its packet
+    take() {
+        const head = this.queue.shift();
+        if (head.to === undefined) return head;
+        for (let i = 0; i < this.queue.length; i++) {
+            const next = this.queue[i];
+            if (next.to !== head.to) continue;
+            // the first that does not fit ends it: a later one sent ahead of it would be out of order
+            if (head.text.length + 1 + next.text.length > head.room) break;
+            head.text += ` ${next.text}`;
+            this.queue.splice(i--, 1);
+        }
+        return head;
     }
 
     drain() {
@@ -82,7 +104,8 @@ export class Pacer {
         while (this.queue.length && this.allowed >= 1) {
             this.allowed--;
             try {
-                this.queue.shift()();
+                const next = this.take();
+                next.send(next.text);
             } catch (err) {
                 this.log.warn('Could not send a chat message:', err);
             }
@@ -99,10 +122,20 @@ export function setPacer(bot, pacer) {
     pacers.set(bot, pacer);
 }
 
+function pacerOf(bot) {
+    if (!pacers.has(bot)) pacers.set(bot, new Pacer());
+    return pacers.get(bot);
+}
+
 /** Sends through the one queue of this bot, whoever the message is for: the server counts them together. */
 export function paced(bot, send) {
-    if (!pacers.has(bot)) pacers.set(bot, new Pacer());
-    pacers.get(bot).push(send);
+    pacerOf(bot).push(send);
+}
+
+/** Whispers one part of splitWhisper through the bot's queue, where it may share a packet with others to that player. */
+export function pacedWhisper(bot, username, part) {
+    const room = Math.max(1, (bot.chatLengthLimit ?? CHAT_LIMIT) - `/tell ${username} `.length);
+    pacerOf(bot).push((text) => bot.whisper(username, text), { to: username, text: part, room });
 }
 
 /**

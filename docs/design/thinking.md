@@ -35,7 +35,7 @@ The request fields of each are in the profile, so they can be tuned without code
 - A deep turn is asked to write in full and end with a `SAY:` line, and only that line is whispered. A reply over `chat_chars` with no such line is summed up with one `quick` call. The full text goes into the history and the notes, and the whisper ends "Details in thought N."
 - A guest hears replies as before, and nothing of theirs is kept.
 - Text ahead of a command that answers at once is normally neither said nor kept. On an owner's turn a long one, or one with a `SAY:` line, is treated as above.
-- All chat and whispers go out paced, in order: four at once, then one every 1.1 s (`src/fork/chat.js`), or the server would kick the bot for spam.
+- All chat and whispers go out paced, in order: six at once, then one every 1.1 s (`src/fork/chat.js`), or the server would kick the bot for spam. Whispers that are waiting for one player are sent as one where they fit in a packet, so the answers do not fall far behind when much is said.
 
 A newer question, `!stop`, `!endGoal` or `!stfu` closes the request that is running, which frees the model's single slot.
 

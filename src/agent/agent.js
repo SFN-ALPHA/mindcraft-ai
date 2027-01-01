@@ -19,7 +19,7 @@ import { BaseBook } from '../fork/base/book.js'; // fork: the base book
 import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
 import { Access, taking } from '../fork/access/service.js'; // fork: who the bot listens to
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
-import { splitWhisper, splitChat, paced, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
+import { splitWhisper, splitChat, paced, pacedWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
 import { thinkingTurn } from '../fork/thinking/service.js'; // fork: thinking depth
 
 export class Agent {
@@ -520,7 +520,7 @@ export class Agent {
         if (settings.only_chat_with.length > 0) {
             for (let username of this.access?.audience(to_player) ?? settings.only_chat_with) { // fork: a guest hears only their own answers
                 for (const part of splitWhisper(message, username, this.bot.chatLengthLimit)) // fork: cut at spaces
-                    paced(this.bot, () => this.bot.whisper(username, part)); // fork: paced, or a long one gets the bot kicked
+                    pacedWhisper(this.bot, username, part); // fork: paced, or a long one gets the bot kicked
             }
             sendOutputToServer(this.name, message);
         }
