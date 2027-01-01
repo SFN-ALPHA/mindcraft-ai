@@ -1,6 +1,6 @@
 # Who the bot listens to
 
-The owner is heard. Another player is heard only while the owner has let them in, and may ask for less. All of it is enforced in code; the model is never trusted with it. The code is in `src/jarvis/access/`, and `agent.access` is how the bot reaches it.
+The owner is heard. Another player is heard only while the owner has let them in, and may ask for less. All of it is enforced in code; the model is never trusted with it. The code is in `src/fork/access/`, and `agent.access` is how the bot reaches it.
 
 ## Roles
 

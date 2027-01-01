@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ActionManager } from '../../src/agent/action_manager.js';
 import { executeCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { BaseBook } from '../../src/jarvis/base/book.js';
+import { BaseBook } from '../../src/fork/base/book.js';
 
 export const tests = [
     {

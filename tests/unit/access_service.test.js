@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { Access } from '../../src/jarvis/access/service.js';
+import { Access } from '../../src/fork/access/service.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-access-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -13,7 +13,7 @@ const MINUTE = 60 * 1000;
 const log = { warn() {}, error() {} };
 
 function setup(t, { owners = ['Steve'], dir = mkdtempSync(path.join(root, 'bot-')), clock = { now: 1_000_000 } } = {}) {
-    const agent = { name: 'Jarvis', current_speaker: 'Steve', bot: { players: {} } };
+    const agent = { name: 'Helper', current_speaker: 'Steve', bot: { players: {} } };
     agent.access = Access.start(agent, { settings: { only_chat_with: owners }, dir, now: () => clock.now, log });
     t.after(() => { for (const timer of agent.access.timers.values()) clearTimeout(timer); });
     return { agent, access: agent.access, dir, clock };
@@ -31,7 +31,7 @@ const held = (access, speaker) => access.heldBy(access.turn(speaker, 'x'));
 test('each kind of speaker has its role', t => {
     const { access } = setup(t);
     access.allow('Alex');
-    assert.deepEqual(['Steve', 'steve', 'Alex', 'ALEX', 'Jarvis', 'system', null, undefined, 'Mallory', '.Steve'].map(name => access.role(name)),
+    assert.deepEqual(['Steve', 'steve', 'Alex', 'ALEX', 'Helper', 'system', null, undefined, 'Mallory', '.Steve'].map(name => access.role(name)),
         ['owner', 'owner', 'guest', 'guest', 'self', 'self', 'self', 'self', 'stranger', 'stranger']);
 });
 
@@ -47,7 +47,7 @@ test('owners and unexpired guests are heard, and nobody else', t => {
 test('an owner and the bot cannot be made guests', t => {
     const { access } = setup(t);
     assert.deepEqual(access.allow('STEVE'), { ok: false, error: 'STEVE is an owner already.' });
-    assert.deepEqual(access.allow('jarvis'), { ok: false, error: 'jarvis cannot be a guest.' });
+    assert.deepEqual(access.allow('helper'), { ok: false, error: 'helper cannot be a guest.' });
     assert.equal(access.allow('system').ok, false);
     assert.equal(access.guests().length, 0);
 });
@@ -70,14 +70,14 @@ test('a guest who speaks limits a turn that began before, not one the owner asks
     access.allow('Alex');
     access.said('Steve');
     const owner_turn = access.turn('Steve', 'x');
-    const own_turn = access.turn('Jarvis', 'x');
+    const own_turn = access.turn('Helper', 'x');
     assert.deepEqual([access.heldBy(owner_turn), access.heldBy(own_turn)], [null, null]);
     access.said('Alex');
     assert.deepEqual([access.heldBy(owner_turn), access.heldBy(own_turn)], ['Alex', 'Alex']);
-    assert.equal(held(access, 'Jarvis'), 'Alex', 'the bot\'s own turns stay limited until an owner speaks');
+    assert.equal(held(access, 'Helper'), 'Alex', 'the bot\'s own turns stay limited until an owner speaks');
     assert.equal(held(access, 'Steve'), null, 'what the owner asks for now comes after the guest\'s words');
     access.said('Steve');
-    assert.deepEqual([held(access, 'Steve'), held(access, 'Jarvis')], [null, null]);
+    assert.deepEqual([held(access, 'Steve'), held(access, 'Helper')], [null, null]);
     assert.equal(access.heldBy(own_turn), null, 'the bot\'s own turn is free again, even one under way');
     assert.equal(access.heldBy(owner_turn), 'Alex', 'the older turn of the owner\'s keeps its limit');
     assert.equal(access.heldBy({ operator: true }), null);
@@ -107,7 +107,7 @@ test('with access control off, an old hold has no effect', t => {
     access.allow('Alex');
     access.said('Alex');
     const off = setup(t, { owners: [], dir, clock }).access;
-    assert.equal(off.heldBy(off.turn('Jarvis', 'x')), null, 'the bot\'s own turns are not held with no owner named');
+    assert.equal(off.heldBy(off.turn('Helper', 'x')), null, 'the bot\'s own turns are not held with no owner named');
 });
 
 test('the hold is kept over a restart, whether or not the guest still has time', t => {
@@ -117,16 +117,16 @@ test('the hold is kept over a restart, whether or not the guest still has time',
     clock.now += 2 * MINUTE;
     const again = setup(t, { dir, clock }).access;
     assert.equal(again.role('Alex'), 'stranger');
-    assert.equal(held(again, 'Jarvis'), 'Alex');
+    assert.equal(held(again, 'Helper'), 'Alex');
     again.said('Steve');
-    assert.equal(held(again, 'Jarvis'), null);
-    assert.equal(held(setup(t, { dir, clock }).access, 'Jarvis'), null, 'nor does a lifted hold come back');
+    assert.equal(held(again, 'Helper'), null);
+    assert.equal(held(setup(t, { dir, clock }).access, 'Helper'), null, 'nor does a lifted hold come back');
 });
 
 test('a restart with guests who have not spoken since the owner holds nothing back', t => {
     const { access, dir, clock } = setup(t);
     access.allow('Alex');
-    assert.equal(held(setup(t, { dir, clock }).access, 'Jarvis'), null);
+    assert.equal(held(setup(t, { dir, clock }).access, 'Helper'), null);
 });
 
 test('the bot starts nothing of its own on the words of a guest who is gone', async t => {
@@ -134,15 +134,15 @@ test('the bot starts nothing of its own on the words of a guest who is gone', as
     access.allow('Alex');
     access.said('Alex');
     await access.revoke('Alex');
-    agent.current_speaker = 'Jarvis';
-    agent.current_turn = access.turn('Jarvis', 'x');
+    agent.current_speaker = 'Helper';
+    agent.current_turn = access.turn('Helper', 'x');
     assert.equal(access.check({ commandName: '!follow', args: [] }),
         'Refused: Alex has spoken since Steve did and is not a guest now, so I start nothing on my own. Ask Steve.');
     assert.equal(access.check({ commandName: '!inventory', args: [] }), undefined);
 });
 
 test('without its store only owners are heard, and guests can do nothing', t => {
-    const agent = { name: 'Jarvis', current_speaker: 'Alex' };
+    const agent = { name: 'Helper', current_speaker: 'Alex' };
     const errors = [];
     agent.access = Access.start(agent, {
         settings: { only_chat_with: ['Steve'] }, now: () => 0, dir: 5, log: { warn() {}, error: (text) => errors.push(text) },
@@ -158,10 +158,10 @@ test('a broken file leaves only the owner heard, and the bot\'s own turns held u
     const dir = mkdtempSync(path.join(root, 'bot-'));
     writeFileSync(path.join(dir, 'access.json'), 'nonsense');
     const { access } = setup(t, { dir });
-    assert.equal(held(access, 'Jarvis'), 'someone');
+    assert.equal(held(access, 'Helper'), 'someone');
     assert.deepEqual([access.hears('Steve'), access.hears('Alex')], [true, false]);
     access.said('Steve');
-    assert.equal(held(access, 'Jarvis'), null);
+    assert.equal(held(access, 'Helper'), null);
 });
 
 test('with no owner named, everyone is heard and nothing is refused', async t => {
@@ -199,7 +199,7 @@ test('allowUser and revokeUser run on an owner\'s turn only', async t => {
     access.allow('Alex');
     for (const text of ['!allowUser("Mallory")', '!revokeUser("Alex")']) {
         assert.match(await run(agent, text, 'Alex'), /^Refused: Alex is a guest and guests cannot change who I listen to/, text);
-        assert.match(await run(agent, text, 'Jarvis'), /^Refused: who I listen to changes only when Steve asks/, text);
+        assert.match(await run(agent, text, 'Helper'), /^Refused: who I listen to changes only when Steve asks/, text);
         assert.match(await run(agent, text, 'Mallory'), /^Refused: Mallory is not someone I take requests from/, text);
     }
     assert.deepEqual(access.guests().map(guest => guest.name), ['Alex']);

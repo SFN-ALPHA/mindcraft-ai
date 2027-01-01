@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Prompter } from '../../src/models/prompter.js';
 import settings, { setSettings } from '../../src/agent/settings.js';
-import { describeSent, warnPerTurnPlaceholders, withContext } from '../../src/jarvis/prompt_layout.js';
+import { describeSent, warnPerTurnPlaceholders, withContext } from '../../src/fork/prompt_layout.js';
 import { strictFormat } from '../../src/utils/text.js';
 
 const CONTEXT = 'Stats: health 20/20.';
@@ -91,7 +91,7 @@ test('without conversing_context promptConvo sends the caller\'s turns as before
     assert.equal(prompter.last_system_prompt, 'persona');
 });
 
-test('the Jarvis profile keeps its system prompt the same from turn to turn', () => {
+test('the example profile keeps its system prompt the same from turn to turn', () => {
     const profile = JSON.parse(readFileSync(new URL('../../profiles/jarvis.json', import.meta.url), 'utf8'));
     const warnings = [];
     warnPerTurnPlaceholders(profile, message => warnings.push(message));

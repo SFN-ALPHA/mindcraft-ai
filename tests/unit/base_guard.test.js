@@ -8,7 +8,7 @@ import { createRequire } from 'module';
 import { Vec3 } from 'vec3';
 import { makeSandbox } from '../../src/agent/library/sandbox.js';
 import { makeCompartment, lockdown } from '../../src/agent/library/lockdown.js';
-import { guardMovements, installGuard, keptByZone } from '../../src/jarvis/base/guard.js';
+import { guardMovements, installGuard, keptByZone } from '../../src/fork/base/guard.js';
 
 const require = createRequire(import.meta.url);
 const registry = require('minecraft-data')('1.21.1');

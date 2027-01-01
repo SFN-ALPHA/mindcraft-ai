@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import * as skills from '../../src/agent/library/skills.js';
 import { initBot } from '../../src/utils/mcdata.js';
-import { installGuard } from '../../src/jarvis/base/guard.js';
+import { installGuard } from '../../src/fork/base/guard.js';
 import { SITE_SIZE, sleep, waitFor } from './site.js';
 
 // the test bot keeps the guard once it is installed, so every test empties the zones again

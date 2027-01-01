@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Jarvis's user, folders, ViaProxy, units and config in the container. Run with sudo, as often as
+# Installs the bot's user, folders, ViaProxy, units and config in the container. Run with sudo, as often as
 # wanted: it never overwrites a config file. It enables the services and starts nothing.
 #
 #   sudo deploy/install.sh               the real install

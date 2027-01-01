@@ -1,9 +1,9 @@
-# Jarvis, the Minecraft bot. It joins the server through viaproxy.service.
+# The Minecraft bot. It joins the server through viaproxy.service.
 [Unit]
-Description=Jarvis Minecraft bot
+Description=Minecraft bot
 Wants=viaproxy.service network-online.target
 After=viaproxy.service network-online.target
-# a restart of ViaProxy restarts the bot: an agent that fails within seconds of a start is not tried again
+# a restart of ViaProxy restarts the bot, so it joins through the new bridge at once and not after its retry wait
 PartOf=viaproxy.service
 # nothing to run until the first deploy
 ConditionPathExists=/opt/mindcraft/current/main.js

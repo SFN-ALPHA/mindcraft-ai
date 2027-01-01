@@ -1,6 +1,6 @@
 # The block guard
 
-The owner marks zones. Inside a `protected` zone the bot can neither break nor place a block, whatever the model asks for and whatever code it writes. The check is in code, in `src/jarvis/base/guard.js`; the rules are the pure functions in `zones.js`. A refusal is an error that names the position and the zone, so the model learns why.
+The owner marks zones. Inside a `protected` zone the bot can neither break nor place a block, whatever the model asks for and whatever code it writes. The check is in code, in `src/fork/base/guard.js`; the rules are the pure functions in `zones.js`. A refusal is an error that names the position and the zone, so the model learns why.
 
 ## What is guarded
 

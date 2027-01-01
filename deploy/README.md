@@ -1,4 +1,4 @@
-# Running Jarvis in the container
+# Running the bot in the container
 
 Two systemd services run in the container. No Docker.
 
@@ -69,7 +69,7 @@ the bot's memory. `journalctl -u jarvis` names the fault.
 Then sign in (below), whitelist the account, load the egress rules (below), and deploy from the workstation:
 
 ```sh
-deploy/deploy.sh base
+deploy/deploy.sh develop
 ```
 
 ## Egress rules
@@ -105,7 +105,7 @@ Edit `viaproxy.yml` first.
 In the container:
 
 ```sh
-sudo systemctl stop viaproxy     # this stops jarvis too
+sudo systemctl stop viaproxy     # this stops the bot too
 sudo -u viaproxy -H sh -c 'umask 077
   cd /var/lib/viaproxy &&
   bash /usr/local/lib/mindcraft/viaproxy-guard.sh config /etc/viaproxy/viaproxy.yml &&
@@ -159,15 +159,15 @@ It ends in one of three ways:
 
 | Exit | Message | Meaning |
 |---|---|---|
-| 0 | `jarvis is in the game` | an agent spawned |
+| 0 | `the bot is in the game` | an agent spawned |
 | 3 | `running but NOT in the game` | nothing crashed, but no agent spawned |
-| 1 | `jarvis did not stay up` | the service or the agent exited. Before the Microsoft sign-in this is expected |
+| 1 | `the bot did not stay up` | the service or the agent exited. Before the Microsoft sign-in this is expected |
 
 Old releases are removed only after an exit 0. It keeps the newest 3 that were not rolled back from, the live one,
 and the one that was live before this deploy. Releases that were rolled back from are removed.
 It refuses a working tree that is not clean. `--force` skips that check. It still deploys the ref, not the tree.
 
-`JARVIS_HOST` (required, `user@address`) and `JARVIS_KEY` say where the container is and which key to use. Set them in the environment or in `~/.config/jarvis/host.env`; they are deliberately not in the repository.
+`MINDCRAFT_HOST` (required, `user@address`) and `MINDCRAFT_KEY` say where the container is and which key to use. Set them in the environment or in `~/.config/mindcraft-ai/host.env`; they are deliberately not in the repository.
 
 A deploy does not update the units, the guard script or ViaProxy. For those, run the first-install commands again, then restart.
 
@@ -195,9 +195,11 @@ The bot's own logs are also in `/var/lib/mindcraft/bots/`.
 
 ViaProxy gives up after 5 starts in 5 minutes. Fix the cause, then `sudo systemctl reset-failed viaproxy` and start it.
 
-**"Active" does not mean in the game.** If the bot fails within 10 seconds of a start, the app does not try again, and the service stays up.
-The log says `will not be restarted`. This happens when the server is down or refuses the account.
-Fix the cause, then run `sudo systemctl restart jarvis`.
+**"Active" does not mean in the game.** When the server is down, refuses the account or kicks the bot, the agent process exits and the app starts it again, for ever, while the service stays up.
+A run of 10 seconds or more is restarted at once. Quicker exits wait 5 seconds, then 10, 20 and so on up to 300.
+The log says `Agent process exited after 3s. Restart 1 in 5s.` for a quick exit, and `Restarting agent...` at each try.
+Fix the cause and the bot joins at the next try, or run `sudo systemctl restart jarvis` to skip the wait.
+The one exit that is not retried is an error while the bot handles its spawn: the log says `Error in spawn event`, and the service needs that restart.
 
 ## Web UI
 

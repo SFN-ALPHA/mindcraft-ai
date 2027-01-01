@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import { MemoryStore } from '../../src/jarvis/memory/store.js';
-import { EmbeddingError } from '../../src/jarvis/memory/embedder.js';
-import { fillMissingEmbeddings } from '../../src/jarvis/memory/embed_fill.js';
+import { MemoryStore } from '../../src/fork/memory/store.js';
+import { EmbeddingError } from '../../src/fork/memory/embedder.js';
+import { fillMissingEmbeddings } from '../../src/fork/memory/embed_fill.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-embed-'));
 after(() => rmSync(root, { recursive: true, force: true }));

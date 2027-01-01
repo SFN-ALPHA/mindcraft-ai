@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Goes back to the release deployed before the current one, or lists the releases. Run on the workstation.
-# It connects as deploy.sh does (JARVIS_HOST, JARVIS_KEY).
+# It connects as deploy.sh does (MINDCRAFT_HOST, MINDCRAFT_KEY).
 #
 #   deploy/rollback.sh [--list]
 set -euo pipefail

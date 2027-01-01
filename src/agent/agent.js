@@ -14,11 +14,11 @@ import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
 import { speak } from './speak.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
-import { AgentMemory } from '../jarvis/memory/service.js'; // fork: long-term memory
-import { BaseBook } from '../jarvis/base/book.js'; // fork: the base book
-import { installGuard } from '../jarvis/base/guard.js'; // fork: protected zones
-import { Access } from '../jarvis/access/service.js'; // fork: who the bot listens to
-import { plainDeathMessage } from '../jarvis/access/death.js'; // fork: no names somebody chose
+import { AgentMemory } from '../fork/memory/service.js'; // fork: long-term memory
+import { BaseBook } from '../fork/base/book.js'; // fork: the base book
+import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
+import { Access } from '../fork/access/service.js'; // fork: who the bot listens to
+import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
 
 export class Agent {
     /**

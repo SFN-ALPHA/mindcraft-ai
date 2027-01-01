@@ -1,4 +1,4 @@
-# ViaProxy 3.5.1 configuration for Jarvis. Installed as /etc/viaproxy/viaproxy.yml.
+# ViaProxy 3.5.1 configuration for the bot. Installed as /etc/viaproxy/viaproxy.yml.
 # Set backend.address to the Minecraft server. Every key is listed, because ViaProxy
 # fills a missing key with its own default, and the default bind-address is the whole network.
 

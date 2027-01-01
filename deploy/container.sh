@@ -12,7 +12,7 @@ state="${JARVIS_STATE_DIR:-/var/lib/mindcraft}"
 watch="${JARVIS_WATCH_SECONDS:-60}"
 keep=3
 
-die() { echo "jarvis: $*" >&2; exit 1; }
+die() { echo "deploy: $*" >&2; exit 1; }
 
 # releases, newest deploy first: each has a .deployed file, touched whenever it is deployed
 by_age() {
@@ -61,7 +61,7 @@ restart() {
     since="$(date '+%Y-%m-%d %H:%M:%S')"
     sudo systemctl restart jarvis.service || failed "$since"
     id="$(systemctl show --property=InvocationID --value jarvis.service)"
-    echo "watching jarvis for ${watch}s"
+    echo "watching the bot for ${watch}s"
     for ((waited = 0; waited < watch; waited += 2)); do
         sleep 2
         systemctl is-active --quiet jarvis.service || failed "$since"
@@ -70,10 +70,10 @@ restart() {
         [[ "$log" != *'Agent process exited'* ]] || failed "$since"
     done
     if grep -Eq '^[A-Za-z0-9_]+ spawned\.$' <<<"$log"; then
-        echo 'jarvis is in the game'
+        echo 'the bot is in the game'
         return
     fi
-    echo "jarvis: it is running but NOT in the game: no agent spawned within ${watch}s. See journalctl -u jarvis" >&2
+    echo "deploy: the bot is running but NOT in the game: no agent spawned within ${watch}s. See journalctl -u jarvis" >&2
     exit 3
 }
 
@@ -85,7 +85,7 @@ printable() {
 failed() {
     echo '--- the end of the log ---' >&2
     sudo journalctl --unit=jarvis.service --unit=viaproxy.service --since="$1" --output=cat | tail -n 30 | printable >&2
-    die 'jarvis did not stay up (before the Microsoft sign-in it cannot). To go back: deploy/rollback.sh'
+    die 'the bot did not stay up (before the Microsoft sign-in it cannot). To go back: deploy/rollback.sh'
 }
 
 # keeps the live release, the one that was live before it, and the newest $keep not rolled back from

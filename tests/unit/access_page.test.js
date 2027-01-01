@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import { Agent } from '../../src/agent/agent.js';
 import { serverProxy } from '../../src/agent/mindserver_proxy.js';
-import { Access } from '../../src/jarvis/access/service.js';
+import { Access } from '../../src/fork/access/service.js';
 
 for (const method of ['log', 'warn', 'error']) console[method] = () => {};
 
@@ -27,11 +27,11 @@ test('a command from the page runs with an owner\'s rights', async (t) => {
         await server.close();
         rmSync(dir, { recursive: true, force: true });
     });
-    await serverProxy.connect('Jarvis', http.address().port);
+    await serverProxy.connect('Helper', http.address().port);
     const page = await connected;
 
     const agent = new Agent();
-    Object.assign(agent, { name: 'Jarvis', bot: { players: {}, whisper() {}, modes: { behavior_log: '' } }, shut_up: false });
+    Object.assign(agent, { name: 'Helper', bot: { players: {}, whisper() {}, modes: { behavior_log: '' } }, shut_up: false });
     agent.access = Access.start(agent, { dir });
     serverProxy.setAgent(agent);
 

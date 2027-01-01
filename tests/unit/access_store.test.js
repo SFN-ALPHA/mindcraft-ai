@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GuestStore, MAX_GUESTS, validName } from '../../src/jarvis/access/store.js';
+import { GuestStore, MAX_GUESTS, validName } from '../../src/fork/access/store.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-access-store-'));
 after(() => rmSync(root, { recursive: true, force: true }));

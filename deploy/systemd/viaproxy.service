@@ -1,6 +1,6 @@
-# The version bridge between Jarvis and the Minecraft server. It holds the Microsoft sign-in.
+# The version bridge between the bot and the Minecraft server. It holds the Microsoft sign-in.
 [Unit]
-Description=ViaProxy bridge for Jarvis
+Description=ViaProxy bridge for the bot
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/opt/viaproxy/ViaProxy.jar

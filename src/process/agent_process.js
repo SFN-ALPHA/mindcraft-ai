@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 import { createWriteStream, mkdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { logoutAgent } from '../mindcraft/mindserver.js';
-import { restartDelay } from '../jarvis/restart_policy.js'; // fork: quick exits are retried, not given up on
+import { restartDelay } from '../fork/restart_policy.js'; // fork: quick exits are retried, not given up on
 
 const init_agent_path = fileURLToPath(new URL('./init_agent.js', import.meta.url));
 

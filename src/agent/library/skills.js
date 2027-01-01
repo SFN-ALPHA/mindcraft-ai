@@ -1,6 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
-import { keptByZone, walksOnly } from '../../jarvis/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
+import { keptByZone, walksOnly } from '../../fork/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";

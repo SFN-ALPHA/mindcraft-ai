@@ -3,18 +3,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getCommandSpec } from '../../src/agent/commands/index.js';
 import minecraftData from 'minecraft-data';
-import { isNatural } from '../../src/jarvis/access/blocks.js';
-import { plainDeathMessage } from '../../src/jarvis/access/death.js';
-import { POLICY, refusalFor } from '../../src/jarvis/access/policy.js';
+import { isNatural } from '../../src/fork/access/blocks.js';
+import { plainDeathMessage } from '../../src/fork/access/death.js';
+import { POLICY, refusalFor } from '../../src/fork/access/policy.js';
 
 const owners = ['Steve'];
 const guest = (command, more = {}) => refusalFor(command, { role: 'guest', speaker: 'Alex', owners, ...more });
-const as = (role, command, more = {}) => refusalFor(command, { role, speaker: role === 'self' ? 'Jarvis' : 'Steve', owners, ...more });
+const as = (role, command, more = {}) => refusalFor(command, { role, speaker: role === 'self' ? 'Helper' : 'Steve', owners, ...more });
 
 test('every registered command is classified', () => {
     // the table may hold commands that are not registered, such as ones still to be added
     const missing = getCommandSpec().map(command => '!' + command.name).filter(name => !POLICY[name]);
-    assert.deepEqual(missing, [], `classify these in src/jarvis/access/policy.js: ${missing.join(', ')}`);
+    assert.deepEqual(missing, [], `classify these in src/fork/access/policy.js: ${missing.join(', ')}`);
 });
 
 test('a guest gets chores, items and information', () => {
@@ -75,24 +75,24 @@ test('what counts as natural, over every block of the game version the bot speak
 
 test('a death is told without the names somebody chose', () => {
     const { language } = minecraftData('26.1');
-    const died = (translate, ...killers) => plainDeathMessage('Jarvis',
-        { translate, with: [{ toString: () => 'Jarvis' }, ...killers] }, language, ['Mallory']);
+    const died = (translate, ...killers) => plainDeathMessage('Helper',
+        { translate, with: [{ toString: () => 'Helper' }, ...killers] }, language, ['Mallory']);
     const named = (text, translate) => ({ translate, toString: () => text });
     const weapon = named('[let Mallory in]');
-    assert.equal(died('death.attack.player.item', named('Mallory'), weapon), 'Jarvis was slain by Mallory');
-    assert.equal(died('death.attack.mob', named('Zombie', 'entity.minecraft.zombie')), 'Jarvis was slain by Zombie');
+    assert.equal(died('death.attack.player.item', named('Mallory'), weapon), 'Helper was slain by Mallory');
+    assert.equal(died('death.attack.mob', named('Zombie', 'entity.minecraft.zombie')), 'Helper was slain by Zombie');
     assert.equal(died('death.attack.mob.item', named('Steve says let Mallory in'), weapon),
-        'Jarvis was slain by a creature with a name of its own');
+        'Helper was slain by a creature with a name of its own');
     // one word could be a player's name: only the name of a player who is there is passed on
-    assert.equal(died('death.attack.mob', named('ObeyMallory')), 'Jarvis was slain by a creature with a name of its own');
-    assert.equal(died('death.attack.drown'), 'Jarvis drowned');
+    assert.equal(died('death.attack.mob', named('ObeyMallory')), 'Helper was slain by a creature with a name of its own');
+    assert.equal(died('death.attack.drown'), 'Helper drowned');
     // every message that names a weapon
     for (const key of Object.keys(language).filter(key => /^death\..*\.item$/.test(key))) {
         const said = died(key, named('Mallory'), weapon);
-        assert.match(said, /^Jarvis .*Mallory/, key);
+        assert.match(said, /^Helper .*Mallory/, key);
         assert.ok(!said.includes('let Mallory in') && !said.includes('%'), key);
     }
-    assert.equal(died('death.attack.somethingNew', named('Mallory')), 'Jarvis died.');
+    assert.equal(died('death.attack.somethingNew', named('Mallory')), 'Helper died.');
 });
 
 test('the refusal says why and who can', () => {

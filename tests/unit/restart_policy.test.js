@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { restartDelay, MIN_UPTIME_MS, BASE_DELAY_MS, MAX_DELAY_MS } from '../../src/jarvis/restart_policy.js';
+import { restartDelay, MIN_UPTIME_MS, BASE_DELAY_MS, MAX_DELAY_MS } from '../../src/fork/restart_policy.js';
 
 test('the thresholds are 10 s of running, a 5 s first wait and a 300 s cap', () => {
     assert.equal(MIN_UPTIME_MS, 10000);

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CROPS, contains, cropBlock, isCrop, verdict, zonesAt } from '../../src/jarvis/base/zones.js';
+import { CROPS, contains, cropBlock, isCrop, verdict, zonesAt } from '../../src/fork/base/zones.js';
 
 const at = (x, y, z) => ({ x, y, z });
 const home = { name: 'home', kind: 'protected', dimension: 'overworld', box: [[100, 60, -50], [140, 90, -20]] };

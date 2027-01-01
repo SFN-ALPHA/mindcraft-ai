@@ -1,12 +1,12 @@
 # Architecture
 
-Jarvis is a fork of Mindcraft `v0.2.0`. A Node.js program connects a Minecraft client, built on the [Mineflayer](https://github.com/PrismarineJS/mineflayer) library, to a language model. Players talk to the bot in game chat. The model answers and acts by writing commands, and JavaScript functions carry them out.
+This is a fork of Mindcraft `v0.2.0`. A Node.js program connects a Minecraft client, built on the [Mineflayer](https://github.com/PrismarineJS/mineflayer) library, to a language model. Players talk to the bot in game chat. The model answers and acts by writing commands, and JavaScript functions carry them out.
 
 Three things to know first:
 
 - `main.js` starts one web server process, and each bot runs in a child process of it.
 - A turn goes `src/agent/agent.js` → `src/models/prompter.js` → the model → `src/agent/commands/index.js` → `src/agent/library/`.
-- What the fork added under `src/` is in `src/jarvis/`. Upstream files reach it through small hooks marked `// fork:`.
+- What the fork added under `src/` is in `src/fork/`. Upstream files reach it through small hooks marked `// fork:`.
 
 ## 1. Processes
 
@@ -26,7 +26,7 @@ main.js  (MindServer: web page, agent registry, process control)
 
 - Exit code 0, signal `SIGINT`, or a stop that was asked for: it stays stopped.
 - Anything else, including a kick or a lost Minecraft connection: it is restarted with its saved history and prompted that it was restarted.
-- A process that ran for at least 10 seconds restarts at once. Quicker exits wait 5 seconds, then 10, 20 and so on up to 300, and never give up (`restartDelay` in `src/jarvis/restart_policy.js`).
+- A process that ran for at least 10 seconds restarts at once. Quicker exits wait 5 seconds, then 10, 20 and so on up to 300, and never give up (`restartDelay` in `src/fork/restart_policy.js`).
 
 ## 2. One turn, end to end
 
@@ -67,11 +67,11 @@ A message that contains a command typed the old way, such as `!stats`, runs that
 | `$SELF_PROMPT` | The current goal, if there is one |
 | `$CONVO`, `$TO_SUMMARIZE`, `$MAX_MEMORY_CHARS` | Used mainly by the summarising prompt |
 
-A **profile** is a JSON file that names the model and holds the prompts, examples and mode switches. Jarvis's is `profiles/jarvis.json`, with placeholders where the account name and hosts go. Keys a profile leaves out come from `profiles/defaults/`: the file named by `base_profile`, over `profiles/defaults/_default.json` (`src/utils/profiles.js`). A key in the profile replaces the default whole; there is no deep merge.
+A **profile** is a JSON file that names the model and holds the prompts, examples and mode switches. The example one is `profiles/jarvis.json`, with placeholders where the account name and hosts go. Keys a profile leaves out come from `profiles/defaults/`: the file named by `base_profile`, over `profiles/defaults/_default.json` (`src/utils/profiles.js`). A key in the profile replaces the default whole; there is no deep merge.
 
 ### The model call
 
-`src/models/_model_map.js` loads the classes in `src/models/` and picks one by the profile's `model.api` (or the model name). Each has `sendRequest(turns, systemMessage)`. Jarvis uses `src/models/lmstudio.js`, an OpenAI-compatible client that passes the profile's `params` through. If a newer message arrives while the model is writing, `promptConvo` discards the old answer.
+`src/models/_model_map.js` loads the classes in `src/models/` and picks one by the profile's `model.api` (or the model name). Each has `sendRequest(turns, systemMessage)`. The example profile uses `src/models/lmstudio.js`, an OpenAI-compatible client that passes the profile's `params` through. If a newer message arrives while the model is writing, `promptConvo` discards the old answer.
 
 ### Commands
 
@@ -102,28 +102,28 @@ The reply goes out through `routeResponse` and `openChat`: as whispers to the `o
 
 ## 3. What the fork added
 
-`src/jarvis/` holds all the fork's code under `src/`. These are all the hooks in upstream source (`git grep -n "// fork" -- src main.js settings.js`):
+`src/fork/` holds all the fork's code under `src/`. These are all the hooks in upstream source (`git grep -n "// fork" -- src main.js settings.js`):
 
 | Upstream file | What the hook does | Calls into |
 | --- | --- | --- |
-| `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/jarvis/memory/service.js` |
-| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers answers to guests too; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/jarvis/memory/service.js`, `src/jarvis/base/book.js`, `src/jarvis/base/guard.js`, `src/jarvis/access/service.js`, `src/jarvis/access/death.js` |
-| `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/jarvis/commands/index.js`, `src/jarvis/access/service.js` |
-| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/jarvis/base/guard.js` |
+| `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
+| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers answers to guests too; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
+| `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
+| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/fork/base/guard.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
-| `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/jarvis/access/service.js` |
-| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename) | `src/jarvis/memory/service.js` (through `agent.memory`) |
-| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL` | `src/jarvis/prompt_layout.js`, `src/jarvis/base/book.js` |
-| `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/jarvis/restart_policy.js` |
-| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/jarvis/tick_end.js`, `src/jarvis/position_throttle.js` |
+| `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/fork/access/service.js` |
+| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename) | `src/fork/memory/service.js` (through `agent.memory`) |
+| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL` | `src/fork/prompt_layout.js`, `src/fork/base/book.js` |
+| `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/fork/restart_policy.js` |
+| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/fork/tick_end.js`, `src/fork/position_throttle.js` |
 
 Not every change outside `src/` has a marker. The full list of changed upstream files is `fork/deviations.json`.
 
-### Prompt layout: `src/jarvis/prompt_layout.js`
+### Prompt layout: `src/fork/prompt_layout.js`
 
 A model server such as llama.cpp can reuse its work on the part of a prompt that has not changed. A profile may therefore put everything that changes each turn (state, inventory, examples, recall, goal) in `conversing_context`. `withContext` adds it as a last `system` turn after the conversation, so the system prompt stays identical between turns until the rolling summary in `$MEMORY` is rewritten. Measurements are in [design/model-latency.md](design/model-latency.md).
 
-### Long-term memory: `src/jarvis/memory/`
+### Long-term memory: `src/fork/memory/`
 
 - `store.js` (`MemoryStore`) is the SQLite database: memories, the conversation archive, a job log, search, backups and recovery. Beside it, `schema.js` holds the migrations, `rank.js` the ranking, and `sqlite.js` is the only file that imports `node:sqlite`.
 - `embedder.js` calls an Ollama-compatible embedding endpoint, and `embed_fill.js` fills in missing vectors. The profile's `memory_embedding` configures it; without one, recall uses words and places.
@@ -132,7 +132,7 @@ A model server such as llama.cpp can reuse its work on the part of a prompt that
 
 The design, including parts not built yet, is in [design/memory.md](design/memory.md).
 
-### The base book and the block guard: `src/jarvis/base/`
+### The base book and the block guard: `src/fork/base/`
 
 - `book.js` (`BaseBook`, `agent.base`) keeps named places, zones and standing rules in one JSON file per world, `bots/<name>/base/<world>.json`. It may be edited by hand: it is read again before every change, replaced whole on every save, and never written over when it can't be understood. `digest` is what `$BASE` puts in the prompt.
 - `zones.js` is the pure part of the guard: which zones hold a position, and whether a block may be dug or placed there, with the exception for a farm's own crop.
@@ -140,7 +140,7 @@ The design, including parts not built yet, is in [design/memory.md](design/memor
 
 See [design/base-book.md](design/base-book.md) and [design/guard.md](design/guard.md).
 
-### Access control: `src/jarvis/access/`
+### Access control: `src/fork/access/`
 
 - `service.js` (`Access`, `agent.access`) decides who is heard, whose turn a command belongs to, and whether it may run. Owners are the names in `only_chat_with`; with none, it is off and upstream's behaviour stands.
 - `store.js` keeps the guests and their expiry in `bots/<name>/access.json`. `policy.js` classifies every command as allowed for guests or not; one that is missing is refused for guests, and a unit test fails until it is classified.
@@ -149,23 +149,23 @@ See [design/base-book.md](design/base-book.md) and [design/guard.md](design/guar
 
 See [design/access.md](design/access.md).
 
-### Commands: `src/jarvis/commands/`
+### Commands: `src/fork/commands/`
 
 `memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!unmarkZone`, `!addRule`, `!removeRule` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
 
-### Structure templates: `src/jarvis/templates/`
+### Structure templates: `src/fork/templates/`
 
 A template is a build recorded block by block, relative to its lowest corner. `template.js` has the pure functions that capture, describe and compare one; `library.js` saves them as JSON files and validates names before they reach a path. Building from a template is not implemented. See [design/structures.md](design/structures.md).
 
-### End-of-tick packets: `src/jarvis/tick_end.js`
+### End-of-tick packets: `src/fork/tick_end.js`
 
 Mineflayer does not send the `tick_end` packet. Servers from 26.2 kick a client that sends two positions without one between them. `sendTickEnds` adds the packet when the protocol in use has it.
 
-### The position throttle: `src/jarvis/position_throttle.js`
+### The position throttle: `src/fork/position_throttle.js`
 
 Upstream holds back a movement packet that follows another within 50 ms. Its own version could drop the packet that answers a teleport, and behind the bridge a server from 26.3 on then ignores the bot's movement and its clicks on blocks. This one never holds a teleport's answer, and of the packets it holds the newest wins. See [design/server-bridge.md](design/server-bridge.md).
 
-### Restart policy: `src/jarvis/restart_policy.js`
+### Restart policy: `src/fork/restart_policy.js`
 
 The delay rule in section 1, kept free of timers and I/O so that it can be tested alone.
 
@@ -223,17 +223,17 @@ Details are in [tests/README.md](../tests/README.md). The in-world tests build i
 
 | I want to... | Look at or add |
 | --- | --- |
-| Add a command | A new object in `src/jarvis/commands/` (a new file is added to its `index.js`), with unit tests, and a line in `POLICY` in `src/jarvis/access/policy.js` saying whether a guest may run it. Its docs reach the model automatically. Fork commands count as queries: one that moves the bot must run through `agent.actions.runAction`, and `isAction` in `src/agent/commands/index.js` will not know it is an action |
-| Add a prompt placeholder | `replaceStrings` in `src/models/prompter.js`, above the `$RECALL` block, which stays last. If it changes between turns, add it to `PER_TURN` in `src/jarvis/prompt_layout.js` and use it in `conversing_context` |
+| Add a command | A new object in `src/fork/commands/` (a new file is added to its `index.js`), with unit tests, and a line in `POLICY` in `src/fork/access/policy.js` saying whether a guest may run it. Its docs reach the model automatically. Fork commands count as queries: one that moves the bot must run through `agent.actions.runAction`, and `isAction` in `src/agent/commands/index.js` will not know it is an action |
+| Add a prompt placeholder | `replaceStrings` in `src/models/prompter.js`, above the `$RECALL` block, which stays last. If it changes between turns, add it to `PER_TURN` in `src/fork/prompt_layout.js` and use it in `conversing_context` |
 | Change how the bot talks | `profiles/jarvis.json`; see [design/persona.md](design/persona.md) |
-| Remember a new kind of thing | `KINDS` in `src/jarvis/memory/store.js` and the `kind` description in `src/jarvis/commands/memory.js`. If it has a location, also look at `PLACED_KINDS` and `VISIBLE` in the store. A new table or column is a new migration at the end of `MIGRATIONS` in `src/jarvis/memory/schema.js`; never edit a released one |
+| Remember a new kind of thing | `KINDS` in `src/fork/memory/store.js` and the `kind` description in `src/fork/commands/memory.js`. If it has a location, also look at `PLACED_KINDS` and `VISIBLE` in the store. A new table or column is a new migration at the end of `MIGRATIONS` in `src/fork/memory/schema.js`; never edit a released one |
 | Change how the bot moves or builds | Upstream `src/agent/library/skills.js` (also `src/agent/library/world.js` and `src/agent/modes.js`). Mark the change `// fork:` and add a deviation entry |
 | Add a setting | `settings.js`, and `src/mindcraft/public/settings_spec.json` or the web page will drop it. Read it from `src/agent/settings.js`. If a wrong value could do harm in deployment, check it in `deploy/check-settings.cjs`. Add deviation entries |
 | Support another model backend | A class in `src/models/` with a static `prefix` |
 
 ## Deployment
 
-Jarvis runs in a dedicated Linux container under systemd, without Docker. ViaProxy, as a second service, translates between the bot's client version and the newer Minecraft server. `deploy/deploy.sh` pushes a git ref to the container, builds a release and restarts the bot. Addresses and keys live in the container's own config, not in this repository. See [deploy/README.md](../deploy/README.md).
+The bot runs in a dedicated Linux container under systemd, without Docker. ViaProxy, as a second service, translates between the bot's client version and the newer Minecraft server. `deploy/deploy.sh` pushes a git ref to the container, builds a release and restarts the bot. Addresses and keys live in the container's own config, not in this repository. See [deploy/README.md](../deploy/README.md).
 
 ## Design pages
 
@@ -244,6 +244,6 @@ Jarvis runs in a dedicated Linux container under systemd, without Docker. ViaPro
 - [design/access.md](design/access.md): owners, guests, and where each rule is enforced.
 - [design/server-bridge.md](design/server-bridge.md): joining a newer server through ViaProxy.
 - [design/model-latency.md](design/model-latency.md): the model host, measured turn times and the prompt layout.
-- [design/persona.md](design/persona.md): how Jarvis speaks and behaves.
+- [design/persona.md](design/persona.md): how the example persona speaks and behaves.
 - [design/travel.md](design/travel.md): a design for travel between dimensions; not built.
 - [roadmap.md](roadmap.md): decisions, fork policy and milestones.

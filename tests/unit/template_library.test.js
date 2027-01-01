@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { deleteTemplate, listTemplates, loadTemplate, normalizeName, saveTemplate, templateDir } from '../../src/jarvis/templates/library.js';
-import { captureTemplate } from '../../src/jarvis/templates/template.js';
+import { deleteTemplate, listTemplates, loadTemplate, normalizeName, saveTemplate, templateDir } from '../../src/fork/templates/library.js';
+import { captureTemplate } from '../../src/fork/templates/template.js';
 import { buildCommand, getCommand, getCommandDocs, isAction } from '../../src/agent/commands/index.js';
 
 // templates are kept under ./bots, so the tests work in a directory of their own

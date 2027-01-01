@@ -1,6 +1,6 @@
 # Structure memory and building
 
-The owner asked on 2026-12-31 that Jarvis remember where things are and what structures look like, block by block and relative to each other, so that he can build from templates, change them on request, and design new things.
+The owner asked on 2026-12-31 that the bot remember where things are and what structures look like, block by block and relative to each other, so that it can build from templates, change them on request, and design new things.
 
 What the audit found at `v0.2.0`:
 
@@ -15,7 +15,7 @@ The design:
 - **Capture and describe (Milestone 2).**
   - `!captureTemplate(name, corners or zone)` reads a build into a template.
   - `!listTemplates` and `!describeTemplate(name)` give the model the size, the materials and the layer maps, in the text form `scanBlocks` already prints.
-  - Marking a zone can also snapshot it, so Jarvis knows what the base is supposed to look like.
+  - Marking a zone can also snapshot it, so the bot knows what the base is supposed to look like.
 - **Build (Milestone 5).** `!buildTemplate(name, at, facing)` is deterministic code, not generated code. It:
   - checks the site against protected zones;
   - works out the materials and fetches what is missing from storage;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AgentMemory } from '../../src/jarvis/memory/service.js';
+import { AgentMemory } from '../../src/fork/memory/service.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-service-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -14,7 +14,7 @@ const quiet = () => {
 };
 
 const fakeAgent = (at = { x: 10.04, y: 64, z: -3.26 }, dimension = 'minecraft:overworld') =>
-    ({ name: 'Jarvis', bot: { entity: { position: at }, game: { dimension } } });
+    ({ name: 'Helper', bot: { entity: { position: at }, game: { dimension } } });
 
 // a vector for each text: texts with the same first word are alike
 const fakeEmbedder = (more = {}) => ({
@@ -92,7 +92,7 @@ test('turns are archived with the world, the position and the run', async t => {
 });
 
 test('there is no position before the bot has spawned', async t => {
-    const { memory } = await open(t, { agent: { name: 'Jarvis' } });
+    const { memory } = await open(t, { agent: { name: 'Helper' } });
     assert.equal(memory.position(), null);
     memory.archiveTurn('system', 'system', 'starting');
     assert.equal(memory.searchTurns().turns[0].position, null);
@@ -145,7 +145,7 @@ test('forget and pin say whether there was such a memory', async t => {
     const { memory } = await open(t);
     const { id } = memory.remember({ text: 'the dog is called Rex' });
     const by = { speaker: 'Steve' };
-    for (const speaker of ['Alex', 'Jarvis', null]) {
+    for (const speaker of ['Alex', 'Helper', null]) {
         assert.match(memory.pin(id, true, { speaker }).error, /^Only Steve can pin/);
         assert.match(memory.pin(id, false, { speaker }).error, /^Only Steve can pin/);
     }

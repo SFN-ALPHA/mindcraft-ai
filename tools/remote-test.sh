@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs this checkout's tests in the Jarvis container, where Node 22 and the dependencies are installed.
+# Runs this checkout's tests in the bot's container, where Node 22 and the dependencies are installed.
 # The workstation only edits code; nothing is installed here.
 #
 #   tools/remote-test.sh                 unit tests (npm test)
@@ -15,13 +15,13 @@
 #   tools/remote-test.sh run flock /tmp/mindcraft-in-world.lock node your-script.js
 set -euo pipefail
 
-# Where the container is. Kept out of the repository: set JARVIS_HOST (user@address) and, if needed, JARVIS_KEY,
-# in the environment or in ~/.config/jarvis/host.env, which is read if it exists.
-config="${XDG_CONFIG_HOME:-$HOME/.config}/jarvis/host.env"
+# Where the container is. Kept out of the repository: set MINDCRAFT_HOST (user@address) and, if needed, MINDCRAFT_KEY,
+# in the environment or in ~/.config/mindcraft-ai/host.env, which is read if it exists.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/mindcraft-ai/host.env"
 # shellcheck source=/dev/null
 [ -f "$config" ] && . "$config"
-HOST="${JARVIS_HOST:?set JARVIS_HOST to user@address of the container, in the environment or in $config}"
-KEY="${JARVIS_KEY:-$HOME/.ssh/id_ed25519}"
+HOST="${MINDCRAFT_HOST:?set MINDCRAFT_HOST to user@address of the container, in the environment or in $config}"
+KEY="${MINDCRAFT_KEY:-$HOME/.ssh/id_ed25519}"
 SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o ServerAliveInterval=30)
 
 root="$(git rev-parse --show-toplevel)"

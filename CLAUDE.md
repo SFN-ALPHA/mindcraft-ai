@@ -1,4 +1,4 @@
-# Jarvis: a personal fork of Mindcraft
+# A personal fork of Mindcraft
 
 One Minecraft helper bot for one owner, on a local model, deployed in a Linux container without Docker. The fork is permanent: it may deviate from upstream wherever that makes the bot more reliable or more useful.
 
@@ -9,8 +9,8 @@ One Minecraft helper bot for one owner, on a local model, deployed in a Linux co
 
 ## Layout and fork policy
 
-- `src/jarvis/` holds everything the fork added under `src/`. New code goes there, in new files.
-- The rest of `src/` is upstream's. Change an upstream file only with a small hook marked `// fork: why`, and keep the logic in `src/jarvis/`.
+- `src/fork/` holds everything the fork added under `src/`. New code goes there, in new files.
+- The rest of `src/` is upstream's. Change an upstream file only with a small hook marked `// fork: why`, and keep the logic in `src/fork/`.
 - Every upstream file the fork changed or deleted is listed with a reason in `fork/deviations.json`. A unit test fails on an unlisted change or a stale entry.
 - Bot commands answer with a sentence whatever goes wrong; they never throw to the caller.
 - Who the bot listens to, and what a guest may do, is enforced in code, never only in the prompt.
@@ -18,7 +18,7 @@ One Minecraft helper bot for one owner, on a local model, deployed in a Linux co
 
 ## Checks
 
-The workstation has no `node_modules`. Tests run in the container through `tools/remote-test.sh`, which reads the container's address from `~/.config/jarvis/host.env`.
+The workstation has no `node_modules`. Tests run in the container through `tools/remote-test.sh`, which reads the container's address from `~/.config/mindcraft-ai/host.env`.
 
 | Command | What it runs |
 | --- | --- |
@@ -33,7 +33,7 @@ The workstation has no `node_modules`. Tests run in the container through `tools
 ## The repository is public
 
 - Never put these in a tracked file or a commit message: LAN addresses, host names, server names, container or VM numbers, real names, other players' names, keys or tokens.
-- They live in the git-ignored `private/` folder and in `~/.config/jarvis/`. Profiles and examples use placeholders (`BOT_ACCOUNT_NAME`, `MODEL_HOST`, `EMBED_HOST`, `$OWNER`). Test data uses the player name `Steve`.
+- They live in the git-ignored `private/` folder and in `~/.config/mindcraft-ai/`. Profiles and examples use placeholders (`BOT_ACCOUNT_NAME`, `MODEL_HOST`, `EMBED_HOST`, `$OWNER`). Test data uses the player name `Steve`.
 - Before a push, scan the unpushed commits and their messages for such details.
 - `develop` is the working branch and the only branch that is pushed.
 

@@ -1,8 +1,8 @@
 import { getBlockId, getItemId } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
-import { forkCommands } from '../../jarvis/commands/index.js'; // fork: commands this fork adds
-import { refusal } from '../../jarvis/access/service.js'; // fork: what a guest may run
+import { forkCommands } from '../../fork/commands/index.js'; // fork: commands this fork adds
+import { refusal } from '../../fork/access/service.js'; // fork: what a guest may run
 import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from './target.js';
 
 // Commands are kept by their name with a "!" in front, as players type them. The models write them without.

@@ -1,6 +1,6 @@
 # Base book
 
-The base book is the exact record of the base: named places, zones and standing rules. It never passes through the model's memory summary, so nothing in it is reworded or lost. The code is `src/jarvis/base/book.js` and `src/jarvis/commands/base.js`.
+The base book is the exact record of the base: named places, zones and standing rules. It never passes through the model's memory summary, so nothing in it is reworded or lost. The code is `src/fork/base/book.js` and `src/fork/commands/base.js`.
 
 ## The file
 

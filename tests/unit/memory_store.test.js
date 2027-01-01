@@ -10,9 +10,9 @@ import os from 'os';
 import path from 'path';
 import { Buffer } from 'buffer';
 import process from 'process';
-import { MemoryStore, PLACE_SQL } from '../../src/jarvis/memory/store.js';
-import * as adapter from '../../src/jarvis/memory/sqlite.js';
-import { MIGRATIONS } from '../../src/jarvis/memory/schema.js';
+import { MemoryStore, PLACE_SQL } from '../../src/fork/memory/store.js';
+import * as adapter from '../../src/fork/memory/sqlite.js';
+import { MIGRATIONS } from '../../src/fork/memory/schema.js';
 
 const { openDatabase } = adapter;
 const T0 = Date.UTC(2026, 0, 1);
@@ -369,18 +369,18 @@ test('noteRecalled counts recalls without refreshing the memory', t => {
 
 test('turns are searched by words, speaker and time, with their context', t => {
     const s = setup(t);
-    const said = [['Steve', 'build me a house'], ['jarvis', 'what of'], ['Steve', 'of spruce houses'],
-        ['jarvis', 'on it'], ['Steve', 'thanks']];
+    const said = [['Steve', 'build me a house'], ['helper', 'what of'], ['Steve', 'of spruce houses'],
+        ['helper', 'on it'], ['Steve', 'thanks']];
     const turns = said.map(([speaker, content], i) => {
         s.at = T0 + i * 1000;
-        return s.store.addTurn({ role: speaker === 'jarvis' ? 'assistant' : 'user', speaker, content });
+        return s.store.addTurn({ role: speaker === 'helper' ? 'assistant' : 'user', speaker, content });
     });
     const found = options => ids(s.store.searchTurns(options));
 
     assert.deepEqual(found(), [...turns].reverse());
     assert.deepEqual(found({ limit: 2 }), [turns[4], turns[3]]);
     assert.deepEqual(found({ query: 'house' }).sort(), [turns[0], turns[2]]);
-    assert.deepEqual(found({ speaker: 'jarvis' }), [turns[3], turns[1]]);
+    assert.deepEqual(found({ speaker: 'helper' }), [turns[3], turns[1]]);
     assert.deepEqual(found({ since: T0 + 1000, until: T0 + 2000 }), [turns[2], turns[1]]);
     assert.deepEqual(found({ query: 'house', speaker: 'Steve', since: T0 + 1 }), [turns[2]]);
 
@@ -419,7 +419,7 @@ test('jobs are followed from start to finish, and unfinished ones outlast a rest
 test('what was written outlasts a process killed without closing the store', t => {
     const file = path.join(mkdtempSync(path.join(root, 'killed-')), 'memory.db');
     const script = `
-        import { MemoryStore } from ${JSON.stringify(new URL('../../src/jarvis/memory/store.js', import.meta.url).href)};
+        import { MemoryStore } from ${JSON.stringify(new URL('../../src/fork/memory/store.js', import.meta.url).href)};
         const store = MemoryStore.open(${JSON.stringify(file)}, { world: null });
         store.remember({ text: 'said just before the crash' });
         store.startJob({ command: '!build' });

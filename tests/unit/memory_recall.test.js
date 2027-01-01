@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ageText, formatRecall, recallQuery, RECALL_HEADING } from '../../src/jarvis/memory/recall.js';
+import { ageText, formatRecall, recallQuery, RECALL_HEADING } from '../../src/fork/memory/recall.js';
 
 const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const NOW = 1000 * DAY;

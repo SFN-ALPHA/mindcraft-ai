@@ -2,7 +2,7 @@
 
 Each working session starts from this file and updates it at the end. The plan is in [roadmap.md](roadmap.md), the designs are in [design/](design/), and small known issues are in [backlog.md](backlog.md).
 
-Last updated 2026-12-31.
+Last updated 2027-01-01.
 
 ## Where things stand
 
@@ -16,26 +16,26 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Prompt layout | `conversing_context` keeps the system prompt identical between turns. A warm turn went from about 20 seconds to about 7. See [design/model-latency.md](design/model-latency.md) |
 | Persona | `profiles/jarvis.json`, approved by the owner |
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
-| Layout | Everything the fork added under `src/` is in `src/jarvis/`; unused upstream files (Docker, the Python wrapper, example profiles) are removed; the package is `mindcraft-jarvis` 0.1.0; `tools/check.sh` runs every check; [architecture.md](architecture.md) explains how the program is put together |
+| Layout | Everything the fork added under `src/` is in `src/fork/`; unused upstream files (Docker, the Python wrapper, example profiles) are removed; the package is `mindcraft-ai` 0.1.0; `tools/check.sh` runs every check; [architecture.md](architecture.md) explains how the program is put together |
 | Base book | Named places, zones and standing rules per world, nine commands, a digest in the prompt (`$BASE`). See [design/base-book.md](design/base-book.md) |
 | Block guard | Nothing is dug or placed inside a protected zone, by command, skill, plugin or generated code; a farm zone lets its crop be worked; the pathfinder plans around protected blocks; an unreadable base book protects everything. See [design/guard.md](design/guard.md) |
-| Access | Only the owner is heard; guests by `!allowUser` for a time, `!revokeUser`, `!whoCanTalk`; every command classified and checked where it runs. Reviewed three times; two rounds of fixes are merged and the third is in progress (see "Known problems"). See [design/access.md](design/access.md) |
+| Access | Only the owner is heard; guests by `!allowUser` for a time, `!revokeUser`, `!whoCanTalk`; every command classified and checked where it runs. Reviewed three times; all three rounds of fixes are merged (see "Known problems"). See [design/access.md](design/access.md) |
 | Structure templates | Capture, list, describe, compare and delete. Merged, with unit and in-world tests |
-| Memory store | `src/jarvis/memory/`: built, reviewed twice, merged |
-| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, he saved both, and after a change of subject answered a question about one from memory |
+| Memory store | `src/fork/memory/`: built, reviewed twice, merged |
+| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, it saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
-| Tests | Unit: 474 tests, 472 pass, 2 skipped. In-world: 79 of 79, both directly on Paper 26.1.2 and through the bridge on Paper 26.4. CI on GitHub runs the unit tests and the lint on every push |
+| Tests | Unit: 499 tests, 497 pass, 2 skipped. In-world: 79 of 79, both directly on Paper 26.1.2 and through the bridge on Paper 26.4. CI on GitHub runs the unit tests and the lint on every push |
 
 ## Next
 
-1. **Merge the third round of access fixes**, then rerun both in-world suites.
+1. **Rerun both in-world suites** and update "Tests": the third round of access fixes added in-world tests.
 2. **Try Milestone 1 with the real model** in the container, against the local test server: mark a zone by talking, ask for something inside it, let a second player in and revoke them. The in-world tests use a scripted model.
 3. **Go live**, once the bot's account is signed in: see "State of the container". At the first join, check that the owner's chat and whispers are heard: names are taken from the chat line and must match exactly, so a server that adds a rank or team prefix to names would have the owner ignored.
 4. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
 
 ## Known problems
 
-- **Access control: the third review's findings are being fixed.** Do not let a guest in on a real server until they are merged. Four block that: after any action has once timed out, interrupted work is no longer tracked, so a guest's `!stop` can end the owner's work and a guest's chore can outlive a revoke; stopping a guest's chore can cut the owner's next action if it starts in the same moment; a guest's walk can dig a shaft straight down where nothing is marked as protected; and a guest with a macro can make the bot restart by typing commands faster than 20 ms apart. Six smaller ones go with them. With no guest let in, one affects the owner: a stale "your action was interrupted" event can be answered after the owner's newer request and replace it.
+- **Access control: the four blocking findings of the third review are fixed**, and the third round of fixes is merged. What remains open is in [design/access.md](design/access.md), under "Accepted trade-offs, and what is not covered".
 - The placements that were sometimes refused had two causes in the movement throttle, both fixed: the answer to a teleport could be dropped, and a click could overtake a movement packet that was being held. The second also happened without the bridge.
 
 ## Waiting on the owner
@@ -62,4 +62,4 @@ Left from the rehearsals; all of it changes at the first production deploy:
 
 - `develop` is the working branch and the only one pushed: a clean history on top of upstream `v0.2.0`. The owner allows a push after each merged job once the checks pass and the unpushed commits have been scanned for private details.
 - The earlier local history (`base`) was deleted with the owner's agreement; a bundle of it is kept in the ignored `private/` folder and must never be pushed.
-- Private details (addresses, host names, keys) stay out of tracked files. They live in the git-ignored `private/` folder and in `~/.config/jarvis/`.
+- Private details (addresses, host names, keys) stay out of tracked files. They live in the git-ignored `private/` folder and in `~/.config/mindcraft-ai/`.

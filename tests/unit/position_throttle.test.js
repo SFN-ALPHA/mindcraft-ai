@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { throttlePositionWrites } from '../../src/jarvis/position_throttle.js';
-import { guardPositionWrites } from '../../src/jarvis/tick_end.js';
+import { throttlePositionWrites } from '../../src/fork/position_throttle.js';
+import { guardPositionWrites } from '../../src/fork/tick_end.js';
 
 // a clock and its timers. advance() fires what falls due; stall() lets time pass with the timers running late
 const fakeClock = () => {

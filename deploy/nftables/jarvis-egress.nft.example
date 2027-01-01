@@ -1,4 +1,4 @@
-# What Jarvis's two users may send. Nobody else is affected. The bot can run model-written code; this keeps such
+# What the bot's user and ViaProxy's user may send. Nobody else is affected. The bot can run model-written code; this keeps such
 # code from relaying the ViaProxy port to anyone outside, and from reaching the LAN or the internet.
 #
 # An example, loaded by hand (README.md). Replace MODEL_HOST, MC_HOST and MC_PORT. Use IP addresses: a name is

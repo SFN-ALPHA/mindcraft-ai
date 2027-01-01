@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { Access } from '../../src/jarvis/access/service.js';
-import { AgentMemory } from '../../src/jarvis/memory/service.js';
+import { Access } from '../../src/fork/access/service.js';
+import { AgentMemory } from '../../src/fork/memory/service.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-access-memory-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -15,7 +15,7 @@ for (const method of ['log', 'warn']) console[method] = () => {};
 
 async function setup(t, owners = ['steve']) {
     const dir = mkdtempSync(path.join(root, 'bot-'));
-    const agent = { name: 'Jarvis', current_speaker: 'Steve', bot: { players: {} } };
+    const agent = { name: 'Helper', current_speaker: 'Steve', bot: { players: {} } };
     const settings = { world: 'family', only_chat_with: owners };
     agent.access = Access.start(agent, { settings, dir, log });
     agent.memory = await AgentMemory.start(agent, { settings, profile: {}, embedder: null, log, dir });
@@ -54,10 +54,10 @@ test('nothing from long-term memory goes into a guest\'s prompt, or one a guest\
     const recall = (turn) => access.asking(turn, () => memory.recallFor(said('what is the dog called')));
 
     assert.match(await recall(access.turn('Steve', 'x')), /Rex/);
-    assert.match(await recall(access.turn('Jarvis', 'x')), /Rex/);
+    assert.match(await recall(access.turn('Helper', 'x')), /Rex/);
     assert.equal(await recall(access.turn('Alex', 'x')), '');
     const before = access.turn('Steve', 'x');
     access.said('Alex');
     assert.equal(await recall(before), '');
-    assert.equal(await recall(access.turn('Jarvis', 'x')), '');
+    assert.equal(await recall(access.turn('Helper', 'x')), '');
 });

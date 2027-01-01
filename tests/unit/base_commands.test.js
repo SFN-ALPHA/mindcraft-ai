@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { executeCommand, getCommand, getCommandDocs, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { BaseBook } from '../../src/jarvis/base/book.js';
-import { warnPerTurnPlaceholders } from '../../src/jarvis/prompt_layout.js';
+import { BaseBook } from '../../src/fork/base/book.js';
+import { warnPerTurnPlaceholders } from '../../src/fork/prompt_layout.js';
 import { Prompter } from '../../src/models/prompter.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-base-commands-'));
@@ -19,7 +19,7 @@ function setup(world = 'family') {
     const chat = [];
     const actions = [];
     const agent = {
-        name: 'Jarvis',
+        name: 'Helper',
         bot: {
             entity: { position: { x: 10.7, y: 63.9375, z: -2.5 } },
             game: { dimension: 'minecraft:overworld' },
@@ -140,7 +140,7 @@ test('every command says why when the book is off, and they are documented', asy
         '!markZone("a", "farm", 0, 0, 0, 1, 1, 1)', '!unmarkZone("a")', '!addRule("a")', '!removeRule(1)', '!baseInfo'];
     for (const command of commands)
         assert.equal(await run(agent, command), 'The base book is off: the world setting is missing or invalid.', command);
-    assert.equal(await run({ name: 'Jarvis' }, '!baseInfo'), 'The base book is off: it has not started.');
+    assert.equal(await run({ name: 'Helper' }, '!baseInfo'), 'The base book is off: it has not started.');
     const docs = getCommandDocs(agent);
     for (const command of commands) {
         const name = command.match(/!(\w+)/)[1];

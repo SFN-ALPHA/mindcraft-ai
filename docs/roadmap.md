@@ -1,4 +1,4 @@
-# Jarvis roadmap
+# Roadmap
 
 Where the project stands today is in [status.md](status.md). The designs are in [design/](design/), small known issues in [backlog.md](backlog.md), and the detailed farming and storage design in [farming-and-storage-plan.md](farming-and-storage-plan.md); where that plan and this file disagree, this file wins.
 
@@ -6,15 +6,15 @@ The fork starts from upstream Mindcraft `v0.2.0` (commit `a678dd2`).
 
 ## Decisions
 
-- **Name.** The bot is called Jarvis. There is one bot.
+- **One bot.** One bot for one owner.
 - **Deployment.** A dedicated unprivileged LXC container, run by systemd. No Docker. See [deploy/README.md](../deploy/README.md).
-- **Persona.** Jarvis behaves like a capable butler in the manner of the Iron Man character: semi-formal, a little sarcastic, and always working for his employer. See [design/persona.md](design/persona.md).
-- **Access.** Jarvis listens only to the owner. The owner can grant another player access for a limited time by telling Jarvis in chat, and can revoke it. The checks are in code, not in the prompt.
-- **Target server.** A private family survival server on Paper 26.4, standard Minecraft with no plugins, in online mode with a whitelist. The world is backed up. So chat senders are verified by the server, and Jarvis's own guard is the only protection against his mistakes; the backup is the rollback.
-- **Account.** The server keeps online mode. Jarvis has his own Microsoft account with a Minecraft Java licence. See [design/server-bridge.md](design/server-bridge.md).
-- **Model.** A local model served by llama.cpp on one shared GPU. Jarvis may keep the model loaded while the owner is online. See [design/model-latency.md](design/model-latency.md).
-- **Worlds.** One Jarvis and one memory across several worlds, with every memory tagged by its world. See [design/memory.md](design/memory.md).
-- **Fork.** This is a permanent custom fork. It may change upstream files where that clearly improves Jarvis. See the fork policy.
+- **Persona.** The bot behaves like a capable butler in the manner of the assistant in Iron Man: semi-formal, a little sarcastic, and always working for its employer. See [design/persona.md](design/persona.md).
+- **Access.** The bot listens only to the owner. The owner can grant another player access for a limited time by telling the bot in chat, and can revoke it. The checks are in code, not in the prompt.
+- **Target server.** A private family survival server on Paper 26.4, standard Minecraft with no plugins, in online mode with a whitelist. The world is backed up. So chat senders are verified by the server, and the bot's own guard is the only protection against its mistakes; the backup is the rollback.
+- **Account.** The server keeps online mode. The bot has its own Microsoft account with a Minecraft Java licence. See [design/server-bridge.md](design/server-bridge.md).
+- **Model.** A local model served by llama.cpp on one shared GPU. The bot may keep the model loaded while the owner is online. See [design/model-latency.md](design/model-latency.md).
+- **Worlds.** One bot and one memory across several worlds, with every memory tagged by its world. See [design/memory.md](design/memory.md).
+- **Fork.** This is a permanent custom fork. It may change upstream files where that clearly improves the bot. See the fork policy.
 
 ## Fork policy
 
@@ -22,7 +22,7 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 
 - **Files we own.** The small files where our needs differ from upstream's: message handling and access in `agent.js`, memory in `history.js`, process restarts in `agent_process.js`, prompts and profiles, `prompter.js`, the command index and `settings.js`. Change them freely.
 - **Files we follow.** The physical-skill layer: `skills.js`, `world.js`, `modes.js`, `combat.js`, `reflexes.js` and the `patches/` folder. Change them only through small hooks marked `// fork:`, so upstream's fixes still merge.
-- **New code goes in new files**, under `src/jarvis/`: `src/jarvis/memory/`, `src/jarvis/templates/`, and later `src/jarvis/base/`. New commands join upstream's list through one hook, `src/jarvis/commands/index.js`.
+- **New code goes in new files**, under `src/fork/`: `src/fork/memory/`, `src/fork/templates/`, and later `src/fork/base/`. New commands join upstream's list through one hook, `src/fork/commands/index.js`.
 - **Every changed upstream file is listed** in `fork/deviations.json` with its reason. A test fails when a changed file is missing from the list.
 - **Upstream sync is a choice per release.** Review each upstream tag and merge it when it brings something we want. Both test suites must pass before a deploy.
 
@@ -32,11 +32,11 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 | --- | --- | --- | --- |
 | 0 | Foundations | `upstream` remote and `v0.2.0` tag; a first install with dependencies pinned to the versions the patches target (npm's newest minecraft-data is 3.120.0, the patch targets 3.97.0), then a committed lockfile; Node 22; the two test servers; both upstream suites passing on each, with bridge defects listed; the LXC container running ViaProxy and the unmodified bot against the local model; turn latency measured cold, warm and contended; restart fix; deploy and rollback procedure; CI | Done, except the bot account's sign-in |
 | 1 | Base book, protection and access | Plan Milestone 1, plus owner-only listening with temporary guests | Built and tested; not yet tried with the real model. The optional server-side mirror (a WorldGuard region) is not set up |
-| 2 | Memory | A dated journal, recall over the journal and saved histories, resumable jobs, safe writes of `memory.json`; and structure memory: capture a build as a template and describe it. See [design/structures.md](design/structures.md) | Store and template capture built; wiring into the bot is next |
+| 2 | Memory | A dated journal, recall over the journal and saved histories, resumable jobs, safe writes of `memory.json`; and structure memory: capture a build as a template and describe it. See [design/structures.md](design/structures.md) | Store, template capture, the turn archive, the memory commands and recall built and merged. The job log, zone snapshots and fact extraction are not built |
 | 3 | Storage | Plan Milestone 2 | Not started |
 | 4 | Farming | Plan Milestone 3 | Not started |
 | 5 | Building from templates | Build a template anywhere, turned or mirrored, with materials from storage; edit templates on request; design new ones; repair a build from its snapshot; the skill book | Not planned in detail |
-| 6 | Examples and bounded autonomy | Plan Milestone 4, with the Jarvis prompt and examples tuned for the local model | Not started |
+| 6 | Examples and bounded autonomy | Plan Milestone 4, with the persona prompt and examples tuned for the local model | Not started |
 | 7 | Chest room organizing | `!sortStorage`: move misplaced items to their chest and merge partial stacks | Not planned in detail |
 | 8 | Mining zones | A `mine` zone kind and `!mineZone`, which never leaves its box | Not planned in detail |
 | 9 | Exploring and mapping | `!explore` and points of interest saved as places; map drawing depends on the server type | Not planned in detail |
@@ -69,7 +69,7 @@ Changes already made are listed with their reasons in `fork/deviations.json`. St
 | File | Change | Milestone |
 | --- | --- | --- |
 | `src/agent/agent.js` | Install the base layer after `initBot`; owner and guest check on incoming messages; open and close the memory store | 1, 2 |
-| `src/models/prompter.js`, `profiles/defaults/_default.json` | The `$BASE` digest and recalled memories; later the Jarvis prompt and examples | 1, 2, 5 |
+| `src/models/prompter.js`, `profiles/defaults/_default.json` | The `$BASE` digest and recalled memories; later the persona prompt and examples | 1, 2, 5 |
 | `src/agent/history.js` | Atomic save of `memory.json`; archive and recall hooks | 2 |
 
 ## Corrections to the farming and storage plan

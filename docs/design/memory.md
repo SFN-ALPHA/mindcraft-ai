@@ -1,6 +1,6 @@
 # Memory backend
 
-The owner asked on 2026-12-31 for a robust, large memory that Jarvis saves to and recalls from. This is the design for Milestone 2.
+The owner asked on 2026-12-31 for a robust, large memory that the bot saves to and recalls from. This is the design for Milestone 2.
 
 ## What is kept where
 
@@ -21,7 +21,7 @@ The base book and the templates stay as files, because the owner may want to rea
 
 ## What a memory is
 
-Each row has: the text; a kind (note, fact, preference, event, place); tags; who said it and when; where Jarvis was (dimension and position); how it got there (the owner asked, Jarvis chose, or extracted automatically); how often and how recently it was recalled; and an embedding when one is available. Nothing is hard-deleted on the model's say-so: a forgotten or corrected memory is marked and kept, and only the owner can purge.
+Each row has: the text; a kind (note, fact, preference, event, place); tags; who said it and when; where the bot was (dimension and position); how it got there (the owner asked, the bot chose, or extracted automatically); how often and how recently it was recalled; and an embedding when one is available. Nothing is hard-deleted on the model's say-so: a forgotten or corrected memory is marked and kept, and only the owner can purge.
 
 ## Saving
 
@@ -31,7 +31,7 @@ Each row has: the text; a kind (note, fact, preference, event, place); tags; who
 
 ## Recalling
 
-- **Automatic, every turn.** Code searches for memories related to the latest message and puts the best few in the per-turn part of the prompt. Jarvis remembers without having to decide to look.
+- **Automatic, every turn.** Code searches for memories related to the latest message and puts the best few in the per-turn part of the prompt. The bot remembers without having to decide to look.
 - **On request.** `!recall(query, kind, when, near)` searches deeper, including the conversation archive: "what did I ask you to build last week", "what is near here".
 - **Pinned.** A short list of memories the owner pins is always in the prompt. `!pin` pins and unpins only on the owner's turn, never on the bot's own or the system's, and at most eight are pinned.
 - **How results are ranked.** Three searches are merged: keywords (full-text), meaning (embeddings) and place (distance), weighted by recency and by who saved it. Keyword and place search work with no embedding model at all, so recall never depends on the GPU.
@@ -69,11 +69,11 @@ Vectors are stored with the name of the model that made them, so changing models
 
 ## More than one world
 
-The owner asked on 2026-12-31 whether Jarvis's memory is tied to one world, since he may also want Jarvis in a creative world. The store implements this; the instance-per-world services are not built, and the owner has not yet confirmed the proposal:
+The owner asked on 2026-12-31 whether the bot's memory is tied to one world, since the bot may also be wanted in a creative world. The store implements this; the instance-per-world services are not built, and the owner has not yet confirmed the proposal:
 
-- **One Jarvis, one memory, every row tagged with its world.** Memories, conversation turns and jobs get a `world` column. Places, events, jobs and anything with a position belong to a world; preferences and facts about people have no world and apply everywhere. The schema has not shipped, so this goes into version 1 with no migration.
+- **One bot, one memory, every row tagged with its world.** Memories, conversation turns and jobs get a `world` column. Places, events, jobs and anything with a position belong to a world; preferences and facts about people have no world and apply everywhere. The schema has not shipped, so this goes into version 1 with no migration.
 - **Recall is scoped in code.** A search returns the current world's rows and the world-less ones. Another world's rows come back only when asked for, labelled with their world, and never as a place to walk to.
 - **Templates are shared.** A build designed in the creative world can be built in the survival world. The base book, zones and zone snapshots are per world.
 - **The world is a name in the instance's config**, not detected: the bot only ever sees ViaProxy on localhost.
 - **Running it.** One container. A systemd instance per world (`jarvis@<world>`, each with its own config and ViaProxy target), set to conflict so that only one runs: one account, one model slot, and one process on the memory file at a time.
-- **Not separate containers or separate memories:** that would split what he knows about the owner and lose the shared templates.
+- **Not separate containers or separate memories:** that would split what the bot knows about the owner and lose the shared templates.

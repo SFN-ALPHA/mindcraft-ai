@@ -8,8 +8,8 @@ import { plugin as collectblock } from 'mineflayer-collectblock';
 import { plugin as autoEat } from 'mineflayer-auto-eat';
 import plugin from 'mineflayer-armor-manager';
 import { startTickPhase } from './tick.js';
-import { sendTickEnds } from '../jarvis/tick_end.js'; // fork
-import { throttlePositionWrites } from '../jarvis/position_throttle.js'; // fork
+import { sendTickEnds } from '../fork/tick_end.js'; // fork
+import { throttlePositionWrites } from '../fork/position_throttle.js'; // fork
 const armorManager = plugin;
 let mc_version = settings.minecraft_version;
 let mcdata = null;

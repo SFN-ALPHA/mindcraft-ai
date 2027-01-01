@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Deploys a git ref to the Jarvis container. Run on the workstation.
+# Deploys a git ref to the bot's container. Run on the workstation.
 #
 #   deploy/deploy.sh [--force] <git-ref>    --force deploys although the working tree is not clean
 #   deploy/deploy.sh --rollback | --list    what rollback.sh runs
 set -euo pipefail
 
-# Where the container is. Kept out of the repository: set JARVIS_HOST (user@address) and, if needed, JARVIS_KEY,
-# in the environment or in ~/.config/jarvis/host.env, which is read if it exists.
-config="${XDG_CONFIG_HOME:-$HOME/.config}/jarvis/host.env"
+# Where the container is. Kept out of the repository: set MINDCRAFT_HOST (user@address) and, if needed, MINDCRAFT_KEY,
+# in the environment or in ~/.config/mindcraft-ai/host.env, which is read if it exists.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/mindcraft-ai/host.env"
 # shellcheck source=/dev/null
 [ -f "$config" ] && . "$config"
-HOST="${JARVIS_HOST:?set JARVIS_HOST to user@address of the container, in the environment or in $config}"
-KEY="${JARVIS_KEY:-$HOME/.ssh/id_ed25519}"
+HOST="${MINDCRAFT_HOST:?set MINDCRAFT_HOST to user@address of the container, in the environment or in $config}"
+KEY="${MINDCRAFT_KEY:-$HOME/.ssh/id_ed25519}"
 SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o ServerAliveInterval=30)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

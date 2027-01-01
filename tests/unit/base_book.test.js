@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BaseBook } from '../../src/jarvis/base/book.js';
+import { BaseBook } from '../../src/fork/base/book.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-base-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 const log = { warn() {} };
 const folder = () => mkdtempSync(path.join(root, 'bot-'));
-const open = (dir, world = 'family') => BaseBook.open({ name: 'Jarvis' }, { settings: { world }, dir, log });
+const open = (dir, world = 'family') => BaseBook.open({ name: 'Helper' }, { settings: { world }, dir, log });
 const spot = (x, y, z, dimension = 'overworld') => ({ dimension, x, y, z });
 const zone = (name, box = [[0, 0, 0], [1, 1, 1]], kind = 'protected', rest = {}) =>
     ({ name, kind, dimension: 'overworld', box, ...rest });
@@ -95,7 +95,7 @@ test('a missing file is an empty book, and each world has its own', () => {
 
 test('without a valid world the book is off', () => {
     for (const world of [undefined, '', 'My World', '../x', 5]) {
-        const book = BaseBook.open({ name: 'Jarvis' }, { settings: { world }, dir: folder(), log });
+        const book = BaseBook.open({ name: 'Helper' }, { settings: { world }, dir: folder(), log });
         assert.equal(book.enabled, false, String(world));
         assert.deepEqual(book.addRule('stay'), { ok: false, error: 'the world setting is missing or invalid' });
         assert.deepEqual([book.zones(), book.places(), book.rules(), book.digest()], [[], {}, [], '']);
@@ -231,7 +231,7 @@ test('the guard gets one frozen list, made again when the book changes', () => {
 });
 
 test('a book that can\'t be read protects everything and says so in the prompt', async () => {
-    const { verdict } = await import('../../src/jarvis/base/zones.js');
+    const { verdict } = await import('../../src/fork/base/zones.js');
     const dir = folder();
     writeFileSync(path.join(dir, 'family.json'), '{ "version": 1, ');
     const book = open(dir);
@@ -247,6 +247,6 @@ test('a book that can\'t be read protects everything and says so in the prompt',
     assert.deepEqual(book.zones(), [], 'nothing is listed, since nothing is known');
     assert.match(book.digest(), /^YOUR BASE BOOK CAN'T BE READ: .*family\.json.*you may not dig or place any block\. Tell your employer\.$/);
     // with no world named there can be no book, and nothing to protect
-    const off = BaseBook.open({ name: 'Jarvis' }, { settings: {}, dir: folder(), log });
+    const off = BaseBook.open({ name: 'Helper' }, { settings: {}, dir: folder(), log });
     assert.deepEqual([off.guardZones(), off.digest()], [[], '']);
 });

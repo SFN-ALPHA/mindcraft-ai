@@ -1,5 +1,5 @@
 {
-    "name": "mindcraft-jarvis",
+    "name": "mindcraft-ai",
     "version": "0.1.0",
     "description": "A personal fork of Mindcraft that runs one reliable Minecraft helper bot with long-term memory on a local model.",
     "private": true,
