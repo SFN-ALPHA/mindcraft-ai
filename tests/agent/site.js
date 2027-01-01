@@ -190,12 +190,22 @@ export function makeContext(bot, site) {
         count: (item) => bot.inventory.count(bot.registry.itemsByName[item].id),
         /** Empties the site, repairs the platform and resets the bot. */
         reset: async () => {
+            // first, so that nothing the floor does to it below can hurt
+            if (bot.game.gameMode !== 'creative') await command('/gamemode creative');
             const a = site.offset(-1, 0, -1);
             const b = site.offset(SITE_SIZE, SITE_HEIGHT - 1, SITE_SIZE);
             await command(`/fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} air`);
             await command(`/fill ${a.x} ${a.y - 1} ${a.z} ${b.x} ${a.y - 1} ${b.z} ${FLOOR}`);
+            // a bot that stood on a lower block, like the farmland of the test before, is now a little inside the new
+            // floor, which does not hold it there: it falls out under the platform, and in creative it keeps that fall
+            // through every teleport, to die of it in the next survival test. So it is put back on top and landed
+            const { x, y, z } = bot.entity.position;
+            if (y < site.y) {
+                const inside = (value, low) => Math.min(Math.max(value, low + 0.5), low + SITE_SIZE - 0.5);
+                await command(`/tp @s ${inside(x, site.x)} ${site.y} ${inside(z, site.z)}`);
+                await waitFor(() => bot.entity.position.y >= site.y && bot.entity.onGround, 10000, 'the bot to be back on the platform');
+            }
             await command(`/kill @e[type=!player,distance=..40]`);
-            if (bot.game.gameMode !== 'creative') await command('/gamemode creative');
             // survival tests should not start with the damage or hunger of the test before
             await command('/effect give @s instant_health 1 10 true');
             await command('/effect give @s saturation 1 10 true');

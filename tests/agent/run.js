@@ -25,7 +25,7 @@ import { tests as door_tests, agent_tests as door_agent_tests } from './doors.te
 
 const argv = yargs(hideBin(process.argv))
     .version(false) // fork: yargs keeps --version for the program's own, which would hide the option below
-    .option('filter', { type: 'string', describe: 'Only run tests whose name contains this text' })
+    .option('filter', { type: 'string', describe: 'Only run tests whose name contains this text, or one of several texts separated by |' })
     .option('only', { type: 'string', choices: ['skills', 'agent'], describe: 'Only run the skill tests or the agent tests' })
     .option('at', { type: 'string', describe: 'Build the test platform above x,z instead of above where the bot joins' })
     .option('y', { type: 'number', describe: 'Height of the test platform, 200 by default' })
@@ -42,7 +42,7 @@ const HOME = [2, 0, 2];
 
 const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
-    (!argv.filter || test.name.toLowerCase().includes(argv.filter.toLowerCase())));
+    (!argv.filter || argv.filter.toLowerCase().split('|').some(text => test.name.toLowerCase().includes(text)))); // fork: several texts
 const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests, ...storage_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests, storage_tests
 const selected_agent_tests = select([...agent_tests, ...access_tests, ...door_agent_tests, ...thinking_tests], 'agent'); // fork: access_tests, door_agent_tests, thinking_tests
 const failures = [];

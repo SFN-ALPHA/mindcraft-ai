@@ -41,7 +41,8 @@ function assertIntact({ block }, kind, cells = 2) {
 async function walkTo({ bot, at }, x) {
     const goal = at(x, 0, 7);
     await skills.goToPosition(bot, goal.x, goal.y, goal.z, 1);
-    return Math.abs(bot.entity.position.x - goal.x - 0.5) < 2;
+    // the height too: a bot that fell off the platform can walk to the same x on the ground far below
+    return Math.abs(bot.entity.position.x - goal.x - 0.5) < 2 && Math.abs(bot.entity.position.y - goal.y) < 2;
 }
 
 const start = async (world, x = 3) => {
