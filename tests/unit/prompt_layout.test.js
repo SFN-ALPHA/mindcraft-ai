@@ -111,7 +111,7 @@ test('the example profile keeps its system prompt the same from turn to turn', (
         assert.match(profile.conversing, paragraph);
     assert.equal(profile.name, 'BOT_ACCOUNT_NAME'); // filled in at deploy
     assert.ok(profile.conversing.includes('$OWNER'));
-    assert.equal(profile.model.params.reasoning_effort, 'low');
+    assert.equal(profile.thinking.levels.normal.reasoning_effort, 'low');
 });
 
 test('$RECALL changes every turn, so it is warned about in conversing', () => {

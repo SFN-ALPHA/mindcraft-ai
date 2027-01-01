@@ -6,7 +6,6 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 - When a prompt overflows and is retried, the context block can be sent twice (`lmstudio.js`, `text.js`).
 - A spawn failure that exits with code 0 is not retried.
-- `reasoning_effort: low` in a profile also applies to memory summaries and code generation, not only chat.
 - In the deploy rehearsal the bot tried `!newAction` to dig to the surface, found it disabled and said so. Milestone 1's commands should cover such basics, so it does not need generated code for them.
 - Template materials: `redstone_wire`, `tripwire`, crops and potted plants are listed as "not items"; a wheat crop counts as wheat, not seeds; candles, sea pickles and snow layers count as one whatever their number. Fix before building from templates.
 - Seen in the rehearsal with the real model on 2027-01-01, none of it blocking:

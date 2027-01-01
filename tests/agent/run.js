@@ -19,6 +19,7 @@ import { tests as storage_tests } from './storage.tests.js'; // fork: the chest 
 import { tests as memory_tests } from './memory.tests.js'; // fork: long-term memory
 import { tests as base_tests } from './base.tests.js'; // fork: the base book
 import { tests as guard_tests } from './guard.tests.js'; // fork: the block guard
+import { tests as thinking_tests } from './thinking.tests.js'; // fork: thinking depth
 import { tests as access_tests } from './access.tests.js'; // fork: who the bot listens to
 import { tests as door_tests, agent_tests as door_agent_tests } from './doors.tests.js'; // fork: iron doors
 
@@ -43,7 +44,7 @@ const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
     (!argv.filter || test.name.toLowerCase().includes(argv.filter.toLowerCase())));
 const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests, ...storage_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests, storage_tests
-const selected_agent_tests = select([...agent_tests, ...access_tests, ...door_agent_tests], 'agent'); // fork: access_tests, door_agent_tests
+const selected_agent_tests = select([...agent_tests, ...access_tests, ...door_agent_tests, ...thinking_tests], 'agent'); // fork: access_tests, door_agent_tests, thinking_tests
 const failures = [];
 let passed = 0;
 
@@ -138,7 +139,7 @@ async function runAgentTests(world) {
                 await world.teleport(SITE_SIZE - 2, 0, SITE_SIZE - 2);
                 await resetAgent(test.gamemode ?? 'creative', test.modes ?? []);
                 for (let i = 0; i < (test.extras ?? 0); i++)
-                    extra_sessions.push(await startAgent({ name: `test_agent_${i + 2}`, port: argv.mindserver + 1 + i, host: argv.host, mc_port: argv.port, version: argv.version })); // fork: version
+                    extra_sessions.push(await startAgent({ name: `test_agent_${i + 2}`, port: argv.mindserver + 1 + i, host: argv.host, mc_port: argv.port, version: argv.version, ...test.extraOptions })); // fork: version, extraOptions
                 const extras = extra_sessions.map(extra => Object.assign(extra.agent, { readLog: extra.readLog }));
                 agent.tag = test.tag;
                 await test.run({ ...world, agent, extras, readLog: () => session.readLog().substring(log_start) });

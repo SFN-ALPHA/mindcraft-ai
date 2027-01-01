@@ -1,0 +1,59 @@
+# Thinking depth
+
+How deep the model thinks follows the task, the bot says so while a long think runs, and a long answer is kept in notes while the chat gets a short form. It is on only when the profile has a `thinking` block. The code is in `src/fork/thinking/`.
+
+## Levels
+
+The request fields of each are in the profile, so they can be tuned without code.
+
+| Level | Fields | Use |
+| --- | --- | --- |
+| `quick` | `reasoning_effort: none`, `max_tokens: 600` | the short form of a long answer |
+| `normal` | `reasoning_effort: low`, `thinking_budget_tokens: 800`, `max_tokens: 2500` | ordinary turns, memory summaries |
+| `deep` | `reasoning_effort: high`, `thinking_budget_tokens: 4000`, `max_tokens: 8000` | planning, evaluating, writing programs |
+| `deepest` | `reasoning_effort: xhigh`, `thinking_budget_tokens: 12000`, `max_tokens: 18000` | asked for in words, or `!think` twice |
+
+## Which level
+
+`depthFor` in `depth.js`, first rule that holds. Rules 2 to 6 apply to conversation and code writing only.
+
+1. A guest's turn is never above `normal`.
+2. The owner's words ask for depth ("think hard", "take your time"): `deepest`. Or for speed ("quick", "don't overthink", "short answer"): `normal`, and `!think` then answers that it is keeping it short. Small talk ("I think", "you decide") matches nothing.
+3. The owner's words are a planning or judging request (`DEEP_WORDS`): `deep`.
+4. The call reads the result of a planning command (`THINK_AFTER`): `deep`.
+5. The model used `!think`: `deep`, or `deepest` the second time in a turn.
+6. Two commands in a row failed: `deep`.
+7. Otherwise the purpose's level.
+
+## What is said
+
+- `say.start` once, before a `deep` or `deepest` request on a person's turn.
+- `say.long` once, when a call has run `long_after_seconds` with nothing said in the turn.
+- Every `still_every_seconds` a `say.still` line, five at most per call. The owner also hears the last whole sentence of the thinking (`share_thoughts`).
+- `say.lost` when all allowed tokens went on thinking, also a level lower.
+- A turn nobody asked for says none of these.
+- A deep turn is asked to write in full and end with a `SAY:` line, and only that line is whispered. A reply over `chat_chars` with no such line is summed up with one `quick` call. The full text goes into the history and the notes, and the whisper ends "Details in thought N."
+- A guest hears replies as before, and nothing of theirs is kept.
+- Text ahead of a command that answers at once is normally neither said nor kept. On an owner's turn a long one, or one with a `SAY:` line, is treated as above.
+- All chat and whispers go out paced, in order: four at once, then one every 1.1 s (`src/fork/chat.js`), or the server would kick the bot for spam.
+
+A newer question, `!stop`, `!endGoal` or `!stfu` closes the request that is running, which frees the model's single slot.
+
+## Commands
+
+The owner's only: `!think(about)`, `!thoughts` (the newest 10), `!thought(number)` (up to 3000 characters). The newest 30 thoughts are kept in `bots/<name>/thoughts/<world>.json`.
+
+## Measured on the model host, 2027-01-01
+
+A planning question ("place 10 double chests in a 9x7 room"), about 48 tokens a second, one generation slot.
+
+| Request fields | Seconds | Completion tokens |
+| --- | --- | --- |
+| `reasoning_effort: none` | 7 (0.5 for "say hello") | 241 |
+| `low` | 65 and 82 (3 for "say hello") | 2562 and 3900 |
+| `low`, budget 200 | 10 | 428 |
+| `low`, budget 600 | 17 to 20 | 762 |
+| `high`, budget 3000 | 47 | 2243 |
+| `high` | 38, and once 80 with all 3000 `max_tokens` on thinking and no answer | 1735, 3000 |
+
+Accepted `reasoning_effort` values are `none`, `low`, `high` and `xhigh`; `medium`, `minimal` and `chat_template_kwargs.enable_thinking` are errors.

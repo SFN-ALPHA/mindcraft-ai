@@ -19,7 +19,8 @@ import { BaseBook } from '../fork/base/book.js'; // fork: the base book
 import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
 import { Access, taking } from '../fork/access/service.js'; // fork: who the bot listens to
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
-import { splitWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
+import { splitWhisper, splitChat, paced, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
+import { thinkingTurn } from '../fork/thinking/service.js'; // fork: thinking depth
 
 export class Agent {
     /**
@@ -313,6 +314,8 @@ export class Agent {
         this.current_speaker = speaker;
         const turn = this.access?.turn(speaker); // fork: what a guest's words may hold this turn to
         this.current_turn = turn;
+        // fork: how deep the model thinks, what is said meanwhile and of a long answer, go by the turn
+        const thinking = thinkingTurn(this, speaker, turn, self_prompt || from_other_bot, message);
         const notice = this.memory?.takeNotice(); // fork: a recovery or a failed backup, told once
         if (notice) await this.history.add('system', notice);
         // fork: a guest's message waits while another answer is being written, which it would have thrown away
@@ -341,7 +344,7 @@ export class Agent {
             try {
                 // fork: the prompt is told whose turn it is, and the history is read for it: a guest's holds their own
                 // exchanges only, and nothing from long-term memory
-                const ask = () => this.prompter.promptConvo(this.history.getHistory());
+                const ask = () => thinking.run(() => this.prompter.promptConvo(this.history.getHistory())); // fork: thinking.run
                 res = await (this.access ? this.access.asking(turn, ask) : ask());
                 this.prompts_finished = Math.max(this.prompts_finished, prompt_number);
             } finally {
@@ -353,7 +356,7 @@ export class Agent {
             if (res.trim().length === 0) {
                 console.warn('no response')
                 // fork: an answer thrown away for a newer question is not a goal with nothing to do, which ends one
-                if (prompt_number < this.prompts_started) used_command = true;
+                if (prompt_number < this.prompts_started || thinking.stopped) used_command = true; // fork: nor is a stopped one
                 else if (untold && !checkInterrupt()) this.routeResponse(source, resultSentence(untold)); // fork: or it is never told
                 break; // empty response ends loop
             }
@@ -366,18 +369,22 @@ export class Agent {
                 const pre_message = res.substring(0, command.start).trim();
                 // fork: what a command that answers at once finds is for the next reply to say, so nothing said ahead
                 // of it is whispered or kept
-                const unsaid = holdsTextBack(command, !command.error && isAction(command.commandName), i + 1 < max_responses);
+                const unsaid = holdsTextBack(command, !command.error && isAction(command.commandName), i + 1 < max_responses)
+                    && !thinking.keeps(pre_message); // fork: a plan written out for the owner is not dropped
                 await this.history.add(this.name, unsaid ? res.substring(command.start) : res, turn); // fork: turn, unsaid
 
                 if (command.error) {
                     // a hallucinated command, bad JSON or wrong params: the model gets the error and tries again
                     console.warn('Agent wrote a bad command:', command.error);
+                    thinking.did(command.commandName, command.error); // fork: a failed try
                     if (pre_message.length > 0)
-                        this.routeResponse(source, pre_message);
+                        this.routeResponse(source, await thinking.chat(pre_message)); // fork: a long one is shortened
                     await this.history.add('system', command.error, turn); // fork: turn
                     continue;
                 }
 
+                // fork: a long text is shortened, which may ask the model: before the speaker is set for the command
+                const told = unsaid ? '' : await thinking.chat(pre_message);
                 if (checkInterrupt()) break;
                 this.current_speaker = speaker; // fork: another message may have come while the model was writing
                 this.current_turn = turn; // fork
@@ -385,19 +392,20 @@ export class Agent {
                 const refused = this.access?.check(command);
                 if (!refused) this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command.commandName));
 
-                this.routeResponse(source, unsaid ? '' : pre_message, refused ? null : command); // fork
+                this.routeResponse(source, told, refused ? null : command); // fork
 
-                let execute_res = await executeCommand(this, command);
+                let execute_res = await thinking.run(() => executeCommand(this, command)); // fork: thinking.run
                 const command_name = command.commandName;
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;
+                thinking.did(command_name, execute_res); // fork
 
                 if (unsaid) untold = execute_res; // fork
                 if (execute_res)
                     await this.history.add('system', execute_res, turn); // fork: turn
                 else {
-                    if (unsaid) this.routeResponse(source, pre_message); // fork: with no result, it is all there is to say
+                    if (unsaid) this.routeResponse(source, await thinking.chat(pre_message)); // fork: with no result, it is all there is to say
                     break;
                 }
                 // fork: the model is asked again at once, so a turn that only meets refusals ends
@@ -413,8 +421,10 @@ export class Agent {
                 continue;
             }
             else { // conversation response
-                this.routeResponse(source, res);
-                await this.history.add(this.name, res, turn); // fork: turn
+                // fork: the whole goes into the history at once, before what may come in while a short form is asked for
+                const added = this.history.add(this.name, res, turn); // fork: turn
+                this.routeResponse(source, await thinking.chat(res));
+                await added;
                 break;
             }
             
@@ -462,6 +472,9 @@ export class Agent {
             // the model only sees this one of the commands a player gives, since it writes the code from it
             await this.history.add(source, message ?? command.params.prompt);
         }
+        // fork: a stop also ends what the model is thinking about, which holds its only slot. Not a guest's stop
+        if (['!stop', '!endGoal', '!stfu'].includes(command.commandName) && (operator || this.access?.role(source) !== 'guest'))
+            this.prompter?.thinking?.interrupt();
         this.current_speaker = source; // fork: whose memory command this is
         this.current_turn = turn; // fork
         const result = await executeCommand(this, command);
@@ -485,6 +498,7 @@ export class Agent {
         else if (command && settings.show_command_syntax === 'shortened')
             command_text = `*used ${command.commandName.substring(1)}*`;
 
+        if (message || command_text) this.prompter?.thinking?.heard(to_player); // fork
         if (message || command_text)
             this.openChat(message, command_text, to_player); // fork: to_player
     }
@@ -504,7 +518,7 @@ export class Agent {
         if (settings.only_chat_with.length > 0) {
             for (let username of this.access?.audience(to_player) ?? settings.only_chat_with) { // fork: a guest hears only their own answers
                 for (const part of splitWhisper(message, username, this.bot.chatLengthLimit)) // fork: cut at spaces
-                    this.bot.whisper(username, part);
+                    paced(this.bot, () => this.bot.whisper(username, part)); // fork: paced, or a long one gets the bot kicked
             }
             sendOutputToServer(this.name, message);
         }
@@ -514,7 +528,9 @@ export class Agent {
             }
             if (settings.chat_ingame) {
                 const limit = settings.max_ingame_chat_chars;
-                this.bot.chat(message.length > limit && limit > 0 ? message.substring(0, limit - 3) + '...' : message);
+                const chat = message.length > limit && limit > 0 ? message.substring(0, limit - 3) + '...' : message;
+                for (const part of splitChat(chat, this.bot.chatLengthLimit)) // fork: cut here, so each packet is paced
+                    paced(this.bot, () => this.bot.chat(part));
             }
                 sendOutputToServer(this.name, message);
         }

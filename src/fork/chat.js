@@ -24,7 +24,18 @@ export const TOOL_MARKUP_NOTICE = 'Your last reply was not sent and nothing ran:
  * @returns {string[]} the parts in order; none for an empty message.
  */
 export function splitWhisper(message, username, limit = CHAT_LIMIT) {
-    const room = Math.max(1, limit - `/tell ${username} `.length);
+    return cut(message, Math.max(1, limit - `/tell ${username} `.length));
+}
+
+/**
+ * The packets of a message said in open chat, as splitWhisper cuts a whisper. A command stays whole, as mineflayer
+ * sends it.
+ */
+export function splitChat(message, limit = CHAT_LIMIT) {
+    return message.startsWith('/') ? [message] : cut(message, limit);
+}
+
+function cut(message, room) {
     const parts = [];
     let rest = message;
     while (rest.length > room) {
@@ -39,6 +50,59 @@ export function splitWhisper(message, username, limit = CHAT_LIMIT) {
     }
     parts.push(rest);
     return parts.filter(part => part);
+}
+
+// A vanilla server counts 20 for a message, takes 1 off a tick and kicks above 200: about eleven messages at once
+const BURST = 4;
+const GAP_MS = 1100;
+
+/**
+ * Sends messages in the order given, and no faster than a server takes them: the first few of a burst at once, then
+ * one every `gap`. The allowance for a burst comes back one per `gap`. Nothing is dropped.
+ */
+export class Pacer {
+    /** @param {Object} [options] - for tests: timers, now and log. */
+    constructor({ burst = BURST, gap = GAP_MS, timers = { setTimeout }, now = Date.now, log = console } = {}) {
+        Object.assign(this, { burst, gap, timers, now, log });
+        this.allowed = burst;
+        this.counted = now();
+        this.queue = [];
+        this.waiting = false;
+    }
+
+    push(send) {
+        this.queue.push(send);
+        if (!this.waiting) this.drain();
+    }
+
+    drain() {
+        const now = this.now();
+        this.allowed = Math.min(this.burst, this.allowed + Math.max(0, now - this.counted) / this.gap);
+        this.counted = now;
+        while (this.queue.length && this.allowed >= 1) {
+            this.allowed--;
+            try {
+                this.queue.shift()();
+            } catch (err) {
+                this.log.warn('Could not send a chat message:', err);
+            }
+        }
+        this.waiting = this.queue.length > 0;
+        if (this.waiting) this.timers.setTimeout(() => this.drain(), this.gap);
+    }
+}
+
+const pacers = new WeakMap();
+
+/** Gives a bot a queue of its own making: the tests' stand-in bots take everything at once. */
+export function setPacer(bot, pacer) {
+    pacers.set(bot, pacer);
+}
+
+/** Sends through the one queue of this bot, whoever the message is for: the server counts them together. */
+export function paced(bot, send) {
+    if (!pacers.has(bot)) pacers.set(bot, new Pacer());
+    pacers.get(bot).push(send);
 }
 
 /**

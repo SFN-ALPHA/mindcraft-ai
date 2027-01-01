@@ -13,7 +13,8 @@ import { setSettings } from '../../src/agent/settings.js';
 import { serverProxy } from '../../src/agent/mindserver_proxy.js';
 import { commandBlock, parseCommandBlock } from '../../src/agent/commands/index.js';
 import { Access } from '../../src/fork/access/service.js';
-import { splitWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../../src/fork/chat.js';
+import { splitWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE,
+    Pacer, setPacer } from '../../src/fork/chat.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-chat-output-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -33,6 +34,7 @@ function makeAgent({ show_command_syntax = 'none', max_commands = -1 } = {}) {
     Object.assign(bot, { players: {}, output: '', interrupt_code: false, whispers: [] });
     bot.modes = { behavior_log: '', flushBehaviorLog: () => '', unPauseAll() {}, isOn: () => false };
     bot.whisper = (to, message) => bot.whispers.push([to, message]);
+    setPacer(bot, new Pacer({ burst: Infinity })); // what is said is looked at as soon as it is said
     const agent = new Agent();
     Object.assign(agent, { name: 'Helper', bot, shut_up: false, bot_messages: [], player_messages: [], timers: [],
         prompting: 0, prompts_started: 0, prompts_finished: 0 });

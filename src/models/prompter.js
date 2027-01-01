@@ -11,6 +11,7 @@ import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
 import { profileDefaults } from '../utils/profiles.js';
 import { describeSent, warnPerTurnPlaceholders, withContext } from '../fork/prompt_layout.js'; // fork: conversing_context
+import { Thinking, thinkingCall } from '../fork/thinking/service.js'; // fork: thinking depth
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,6 +29,7 @@ export class Prompter {
         }
         // base overrides default, individual overrides base
         warnPerTurnPlaceholders(this.profile); // fork: they would undo what conversing_context is for
+        this.thinking = new Thinking(this); // fork: thinking depth that follows the task
 
         this.convo_examples = null;
         this.coding_examples = null;
@@ -207,6 +209,7 @@ export class Prompter {
     async promptConvo(messages) {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
+        const depth = thinkingCall(this, 'conversation'); // fork: how deep, and an older request is cut off
 
         for (let i = 0; i < 3; i++) { // try 3 times to avoid hallucinations
             await this.checkCooldown();
@@ -219,16 +222,16 @@ export class Prompter {
             // fork: the text that changes every turn goes after the conversation, so the server can reuse the rest
             let context = null;
             let turns = messages;
-            if (this.profile.conversing_context) {
+            if (this.profile.conversing_context)
                 context = await this.replaceStrings(this.profile.conversing_context, messages, this.convo_examples);
-                turns = withContext(messages, context);
-            }
+            context = depth.context(context); // fork: a deep turn is asked to write in full and end with SAY:
+            if (context !== null) turns = withContext(messages, context);
             const sent = describeSent(prompt, context); // fork: the page and the log show the context too
             this.last_system_prompt = sent; // kept for the MindServer page, which shows it as it was sent
             let generation;
 
             try {
-                generation = await this.chat_model.sendRequest(turns, prompt);
+                generation = await depth.run(() => this.chat_model.sendRequest(turns, prompt), { prompt, turns: messages }); // fork
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');
@@ -240,6 +243,7 @@ export class Prompter {
                 console.error('Error during message generation or file writing:', error);
                 continue;
             }
+            if (depth.aborted) return ''; // fork: stopped, or a newer message
 
             if (current_msg_time !== this.most_recent_msg_time) {
                 console.warn(`${this.agent.name} received new message while generating, discarding old response.`);
@@ -268,7 +272,7 @@ export class Prompter {
             await this.checkCooldown();
             prompt = this.profile.coding;
             prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
-            resp = await this.code_model.sendRequest(messages, prompt);
+            resp = await thinkingCall(this, 'coding').run(() => this.code_model.sendRequest(messages, prompt)); // fork
         } finally {
             // a request that throws left this set, and no code was written again until a restart
             this.awaiting_coding = false;
@@ -281,7 +285,7 @@ export class Prompter {
         await this.checkCooldown();
         let prompt = this.profile.saving_memory;
         prompt = await this.replaceStrings(prompt, null, null, to_summarize);
-        let resp = await this.chat_model.sendRequest([], prompt);
+        let resp = await thinkingCall(this, 'memory').run(() => this.chat_model.sendRequest([], prompt)); // fork
         await this._saveLog(prompt, to_summarize, resp, 'memSaving');
         if (resp?.includes('</think>')) {
             const [_, afterThink] = resp.split('</think>')

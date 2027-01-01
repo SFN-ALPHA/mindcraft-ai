@@ -19,6 +19,7 @@ import { serverProxy } from '../../src/agent/mindserver_proxy.js';
 import { commandBlock, buildCommand, executeCommand } from '../../src/agent/commands/index.js';
 import { Prompter } from '../../src/models/prompter.js';
 import { Access } from '../../src/fork/access/service.js';
+import { Pacer, setPacer } from '../../src/fork/chat.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-access-agent-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -65,6 +66,7 @@ function makeBot() {
         flushBehaviorLog() { const log = this.behavior_log; this.behavior_log = ''; return log; },
     };
     bot.whisper = (to, message) => bot.whispers.push([to, message]);
+    setPacer(bot, new Pacer({ burst: Infinity })); // what is said is looked at as soon as it is said
     return bot;
 }
 

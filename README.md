@@ -80,7 +80,7 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 1. **Install.** Clone the repository and run `npm ci`. Some dependencies need native build libraries; [deploy/README.md](deploy/README.md) lists them for Linux.
 2. **Describe the bot** in [`profiles/jarvis.json`](profiles/jarvis.json):
    - `BOT_ACCOUNT_NAME`: its Minecraft name. On an online-mode server this must match its account exactly.
-   - `MODEL_HOST`: your model server, and the name of a model it serves. Remove `reasoning_effort` if your server does not accept it.
+   - `MODEL_HOST`: your model server, and the name of a model it serves. The `thinking` block sets how hard the model thinks for chores and for plans; remove it if your server does not accept `reasoning_effort` and `thinking_budget_tokens`.
    - `EMBED_HOST`: an Ollama-compatible embedding server, for recall by meaning. Or remove `memory_embedding`; recall then goes by words and places.
 3. **Point it at your world** in [`settings.js`](settings.js): the server's `host` and `port`, and your own Minecraft name in `only_chat_with`.
 4. **Run** `node main.js`.

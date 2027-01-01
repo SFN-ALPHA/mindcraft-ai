@@ -52,6 +52,9 @@ export const POLICY = Object.freeze({
         { guest: false, cannot: 'change how I behave' }),
     // it searches the owner's memories and past conversations
     ...group(['!recall'], { guest: false, cannot: 'search what I remember' }),
+    // the thoughts are the owner's, and thinking harder holds the model's one slot
+    ...group(['!think'], { guest: false, cannot: 'have me think longer' }),
+    ...group(['!thoughts', '!thought'], { guest: false, cannot: 'read my kept thoughts' }),
     // what is kept, and trusted later
     ...group(['!remember', '!forget', '!pin'], { guest: false, cannot: 'change what I remember' }),
     ...group(['!rememberPlace', '!forgetPlace'], { guest: false, cannot: 'change the places I know' }),

@@ -24,7 +24,7 @@ test('a guest gets chores, items and information', () => {
 });
 
 test('a guest gets nothing that outlasts the request or harms the base', () => {
-    const closed = ['!newAction', '!goal', '!endGoal', '!setMode', '!setTimer', '!restart', '!stfu', '!clearChat',
+    const closed = ['!think', '!thoughts', '!thought', '!newAction', '!goal', '!endGoal', '!setMode', '!setTimer', '!restart', '!stfu', '!clearChat',
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate', '!rememberPlace',
         '!forgetPlace', '!protectArea', '!markZone', '!unmarkZone', '!addRule', '!removeRule', '!allowUser',
         '!revokeUser', '!fillBlocks', '!placeHere', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',

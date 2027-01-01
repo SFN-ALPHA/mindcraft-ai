@@ -83,6 +83,7 @@ export async function startAgent(options) {
         model: { api: 'mock', params: { rules: options.rules ?? [] } },
         cooldown: 0,
         modes: ALL_MODES_OFF,
+        ...options.profile, // fork: a test may add to the profile
     }, null, 4));
 
     const settings = {

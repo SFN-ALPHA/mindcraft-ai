@@ -1,5 +1,6 @@
 import OpenAIApi from 'openai';
 import { strictFormat } from '../utils/text.js';
+import { currentCall } from '../fork/thinking/service.js'; // fork: thinking depth
 
 export class LMStudio {
     static prefix = 'lmstudio';
@@ -25,7 +26,9 @@ export class LMStudio {
                 stop: stop_seq,
                 ...(this.params || {})
             };
-            const completion = await this.openai.chat.completions.create(pack);
+            // fork: with a thinking block in the profile, the request is streamed at the depth this call was given
+            const call = currentCall();
+            const completion = call ? await call.complete(this.openai, pack) : await this.openai.chat.completions.create(pack);
             if (completion.choices[0].finish_reason === 'length')
                 throw new Error('Context length exceeded');
             console.log('Received.');
