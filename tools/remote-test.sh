@@ -10,7 +10,9 @@
 #   tools/remote-test.sh run CMD...      any command in the synced copy
 #
 # Each checkout gets its own copy in the container, named after its folder, so worktrees do not collide.
-# The in-world modes use one bot name and one platform: run only one in-world test at a time.
+# The in-world modes use one bot name and one platform, so they take a lock in the container: a second in-world
+# run waits for the first to finish. A bot script of your own should take it too:
+#   tools/remote-test.sh run flock /tmp/mindcraft-in-world.lock node your-script.js
 set -euo pipefail
 
 # Where the container is. Kept out of the repository: set JARVIS_HOST (user@address) and, if needed, JARVIS_KEY,
@@ -48,12 +50,14 @@ rsync -az --delete -e "${SSH[*]}" \
 setup="cd '$dest' && { [ -d node_modules ] && cmp -s package-lock.json node_modules/.lock-used || { npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cp package-lock.json node_modules/.lock-used; }; }"
 
 quote() { printf '%q ' "$@"; }
+# in-world runs share bot names and a port, so they take one lock and queue up behind each other
+in_world="flock /tmp/mindcraft-in-world.lock"
 case "$mode" in
     unit)   cmd="npm test" ;;
     lint)   cmd="npx eslint $(quote "$@")" ;;
-    agent)  cmd="node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
+    agent)  cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
     # behind the bridge the bot must be told its version: auto-detect sees the server's 26.4, which it has no data for.
-    bridge) cmd="node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
+    bridge) cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
     run)    cmd="$(quote "$@")" ;;
     *)      echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
