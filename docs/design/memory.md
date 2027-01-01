@@ -25,7 +25,7 @@ Each row has: the text; a kind (note, fact, preference, event, place); tags; who
 
 ## Saving
 
-- **Asked.** "Remember that..." becomes `!remember(text, tags)`. These rank highest.
+- **Asked.** "Remember that..." becomes `!remember(text, kind, where)`. These rank highest. A memory has a position only when `where` gives one: `here`, or the thing's coordinates in the bot's dimension.
 - **Always.** Every turn and every job result is archived as it happens, with time and position. This costs nothing and needs no decision by the model.
 - **Extracted.** When old turns leave the context, the model is asked for the durable facts in them as well as for its summary. Code checks each fact, merges it with a near-duplicate if one exists, and files it as automatic, which ranks below what the owner asked for. This step comes last, after the rest is proven.
 
@@ -33,7 +33,7 @@ Each row has: the text; a kind (note, fact, preference, event, place); tags; who
 
 - **Automatic, every turn.** Code searches for memories related to the latest message and puts the best few in the per-turn part of the prompt. Jarvis remembers without having to decide to look.
 - **On request.** `!recall(query, kind, when, near)` searches deeper, including the conversation archive: "what did I ask you to build last week", "what is near here".
-- **Pinned.** A short list of memories the owner pins is always in the prompt.
+- **Pinned.** A short list of memories the owner pins is always in the prompt. `!pin` pins and unpins only on the owner's turn, never on the bot's own or the system's, and at most eight are pinned.
 - **How results are ranked.** Three searches are merged: keywords (full-text), meaning (embeddings) and place (distance), weighted by recency and by who saved it. Keyword and place search work with no embedding model at all, so recall never depends on the GPU.
 
 ## Embeddings

@@ -26,6 +26,8 @@ const isLookup = ({ role, content }) =>
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
+const coordinates = ({ x, y, z }) => `x ${Math.round(x)}, y ${Math.round(y)}, z ${Math.round(z)}`;
+
 function describeMemory(memory, { world, here, now }) {
     const elsewhere = memory.world !== null && memory.world !== world;
     const at = memory.position;
@@ -33,7 +35,7 @@ function describeMemory(memory, { world, here, now }) {
         memory.kind,
         memory.pinned && 'pinned',
         ageText(now - memory.updated_at),
-        at && `saved at x ${Math.round(at.x)}, y ${Math.round(at.y)}, z ${Math.round(at.z)} in ${at.dimension}`,
+        at && `at ${coordinates(at)} in ${at.dimension}`,
         !elsewhere && distanceText(memory, here),
     ].filter(Boolean).join(', ');
     return `- #${memory.id} ${details}${elsewhere ? ` (in world ${memory.world})` : ''}: ${oneLine(memory.text)}`;
@@ -53,11 +55,14 @@ export const memoryCommands = [
         params: {
             'text': { type: 'string', description: 'what to remember, in a sentence that makes sense on its own' },
             'kind': { type: 'string', description: 'note, fact, preference, event or place; use place for where something is', optional: true, default: 'note' },
-            'pinned': { type: 'boolean', description: 'true to keep it in mind all the time', optional: true, default: false }
+            'where': { type: 'string', description: "'here' if it is about the spot you stand on, or the coordinates of the thing as \"x y z\"; leave out if it is not about a location or you do not know where it is", optional: true, default: '' }
         },
-        perform: safely('save that', function (memory, agent, text, kind, pinned) {
-            const saved = memory.remember({ text, kind, pinned, speaker: agent.current_speaker ?? agent.name });
-            return saved.ok ? `Remembered as #${saved.id}.` : `Could not save that: ${saved.error}`;
+        perform: safely('save that', function (memory, agent, text, kind, where) {
+            const saved = memory.remember({ text, kind, where, speaker: agent.current_speaker ?? agent.name });
+            if (!saved.ok) return `Could not save that: ${saved.error}`;
+            if (saved.position) return `Remembered as #${saved.id}, at ${coordinates(saved.position)}.`;
+            // said for a place, so that the model can tell the owner
+            return `Remembered as #${saved.id}${kind === 'place' ? ', with no position' : ''}.`;
         })
     },
     {
@@ -101,14 +106,14 @@ export const memoryCommands = [
     },
     {
         name: "!pin",
-        description: "Pin a saved memory so that you always have it in mind, or unpin it. Use it for what matters all the time.",
+        description: "Pin a saved memory so that you always have it in mind, or unpin it. Only when your employer asks to always keep something in mind, never on your own initiative.",
         params: {
             'id': idParam,
             'pinned': { type: 'boolean', description: 'false to unpin', optional: true, default: true }
         },
         perform: safely('pin that', function (memory, agent, id, pinned) {
-            const done = memory.pin(id, pinned);
-            if (!done.ok) return `Could not pin that: ${done.error}`;
+            const done = memory.pin(id, pinned, { speaker: agent.current_speaker });
+            if (!done.ok) return `Could not ${pinned ? 'pin' : 'unpin'} that: ${done.error}`;
             if (!done.found) return `There is no memory #${id}.`;
             return pinned ? `Pinned #${id}.` : `Unpinned #${id}.`;
         })

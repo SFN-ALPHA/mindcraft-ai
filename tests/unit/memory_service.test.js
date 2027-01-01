@@ -107,28 +107,56 @@ test('only the owner is the owner', async t => {
     assert.equal(memory.sourceFor('Steve'), 'self');
 });
 
-test('only a place or an event is given where the bot stands', async t => {
+test('no kind is given a position unless where says one', async t => {
     const { memory } = await open(t);
     for (const kind of ['note', 'fact', 'preference', 'event', 'place']) {
-        const { id } = memory.remember({ text: `a ${kind}`, kind, speaker: 'Steve' });
+        const { id, position } = memory.remember({ text: `a ${kind}`, kind, speaker: 'Steve' });
         const saved = memory.store.get(id);
-        assert.equal(saved.position !== null, kind === 'event' || kind === 'place', kind);
+        assert.deepEqual([saved.position, position], [null, null], kind);
         assert.equal(saved.source, 'owner');
         assert.equal(saved.speaker, 'Steve');
     }
 });
 
+test('where is here, coordinates, or nothing', async t => {
+    const { memory } = await open(t);
+    assert.deepEqual(memory.placeOf(' Here '), { position: { dimension: 'overworld', x: 10, y: 64, z: -3.3 } });
+    for (const where of ['-1 64.5 7', '-1,64.5,7', ' -1 , 64.5 , 7 '])
+        assert.deepEqual(memory.placeOf(where), { position: { dimension: 'overworld', x: -1, y: 64.5, z: 7 } }, where);
+    assert.deepEqual(memory.placeOf(''), { position: null });
+    assert.match(memory.remember({ text: 'x', where: 'over there' }).error, /^where must be/);
+    memory.agent.bot.game.dimension = undefined;
+    assert.match(memory.remember({ text: 'x', where: '1 2 3' }).error, /do not know where I am/);
+    assert.deepEqual(memory.store.search({}), []);
+});
+
+test('the same words at another spot are another place, and with no position the same one', async t => {
+    const { memory } = await open(t);
+    const save = where => memory.remember({ text: 'a chest', kind: 'place', where }).id;
+    const nowhere = save('');
+    assert.equal(save(''), nowhere);
+    const here = save('here');
+    assert.notEqual(here, nowhere);
+    assert.equal(save('12 64 -3'), here);
+    assert.notEqual(save('500 64 -3'), here);
+});
+
 test('forget and pin say whether there was such a memory', async t => {
     const { memory } = await open(t);
     const { id } = memory.remember({ text: 'the dog is called Rex' });
-    assert.deepEqual(memory.pin(id), { ok: true, found: true });
+    const by = { speaker: 'Steve' };
+    for (const speaker of ['Alex', 'Jarvis', null]) {
+        assert.match(memory.pin(id, true, { speaker }).error, /^Only Steve can pin/);
+        assert.match(memory.pin(id, false, { speaker }).error, /^Only Steve can pin/);
+    }
+    assert.deepEqual(memory.pin(id, true, by), { ok: true, found: true });
     assert.equal(memory.store.get(id).pinned, true);
-    assert.deepEqual(memory.pin(id, false), { ok: true, found: true });
+    assert.deepEqual(memory.pin(id, false, by), { ok: true, found: true });
     assert.equal(memory.store.get(id).pinned, false);
     assert.deepEqual(memory.forget(id, { by: 'Steve' }), { ok: true, forgotten: true });
     assert.deepEqual(memory.forget(id), { ok: true, forgotten: false });
-    assert.deepEqual(memory.pin(id), { ok: true, found: false });
-    assert.deepEqual(memory.pin(999), { ok: true, found: false });
+    assert.deepEqual(memory.pin(id, true, by), { ok: true, found: false });
+    assert.deepEqual(memory.pin(999, true, by), { ok: true, found: false });
 });
 
 test('recall without an embedder goes by words, pins and places, and leaves out the rest', async t => {
@@ -136,7 +164,7 @@ test('recall without an embedder goes by words, pins and places, and leaves out 
     memory.remember({ text: 'the dog is called Rex' });
     memory.remember({ text: 'spruce roofs', kind: 'preference', pinned: true });
     agent.bot.entity.position = { x: 40, y: 64, z: -3 };
-    memory.remember({ text: 'a lava pit', kind: 'place' });
+    memory.remember({ text: 'a lava pit', kind: 'place', where: 'here' });
     agent.bot.entity.position = { x: 10, y: 64, z: -3 };
 
     const text = await memory.recallFor(said('what is the dog called'));
@@ -253,7 +281,7 @@ test('a store that throws never gets through', async t => {
     memory.archiveTurn('user', 'Steve', 'two');
     assert.equal(memory.remember({ text: 'x' }).error, 'broken remember');
     assert.equal(memory.forget(1).ok, false);
-    assert.equal(memory.pin(1).ok, false);
+    assert.equal(memory.pin(1, true, { speaker: 'Steve' }).error, 'broken get');
     assert.equal((await memory.search({ query: 'x' })).ok, false);
     assert.equal(memory.searchTurns().ok, false);
     assert.equal(await memory.recallFor(said('hello')), '');

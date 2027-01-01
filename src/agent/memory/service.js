@@ -12,7 +12,7 @@ import { fillMissingEmbeddings } from './embed_fill.js';
 import { formatRecall, recallQuery } from './recall.js';
 
 const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
-const PLACED_KINDS = ['place', 'event'];
+const COORDINATES = /^(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)$/;
 const DAY = 24 * 60 * 60 * 1000;
 const EMBED_BUDGET_MS = 1500;
 const MIN_SIMILARITY = 0.5;
@@ -217,13 +217,35 @@ export class AgentMemory {
         return Array.isArray(owners) && owners.includes(speaker) ? 'owner' : 'self';
     }
 
-    /** Saves a memory. @returns { ok: true, id } or { ok: false, error } */
-    remember({ text, kind = 'note', pinned = false, speaker = null } = {}) {
+    // the position a `where` stands for, or why there is none. Left out, there is no position: where the bot
+    // stands says nothing about where a thing is
+    placeOf(where) {
+        const text = String(where ?? '').trim();
+        if (!text) return { position: null };
+        const here = text.toLowerCase() === 'here';
+        const coordinates = COORDINATES.exec(text);
+        if (!here && !coordinates)
+            return { error: `where must be "here", coordinates as "x y z" or left out, not "${text}". Nothing was saved.` };
+        const position = this.position();
+        if (!position) return { error: 'I do not know where I am yet, so no position can be given. Nothing was saved.' };
+        if (here) return { position };
+        const [x, y, z] = coordinates.slice(1).map(Number);
+        return { position: { dimension: position.dimension, x, y, z } };
+    }
+
+    /**
+     * Saves a memory. where says where the thing is: 'here', 'x y z' in the bot's dimension, or '' for no position.
+     * @returns { ok: true, id, position } with the position the memory now has, or { ok: false, error }
+     */
+    remember({ text, kind = 'note', pinned = false, speaker = null, where = '' } = {}) {
+        if (!this.store) return { ok: false, error: this.reason };
+        const place = this.placeOf(where);
+        if (place.error) return { ok: false, error: place.error };
         const answer = this.attempt('save a memory', () => {
-            // where the bot stands says nothing about a note or a preference
-            const position = PLACED_KINDS.includes(kind) ? this.position() : null;
             const source = this.sourceFor(speaker);
-            return { id: this.store.remember({ text, kind, pinned, speaker, source, position }) };
+            const id = this.store.remember({ text, kind, pinned, speaker, source, position: place.position });
+            // told again, a memory keeps the position it had
+            return { id, position: this.store.get(id).position };
         });
         if (answer.ok) this.fill();
         return answer;
@@ -234,11 +256,21 @@ export class AgentMemory {
         return this.attempt('forget a memory', () => ({ forgotten: this.store.forget(id, { by }) }));
     }
 
-    /** @returns { ok: true, found } or { ok: false, error } */
-    pin(id, pinned = true) {
+    /**
+     * Pins or unpins a memory. Pinned memories are in every prompt, so only the owner may, and only so many.
+     * @returns { ok: true, found } or { ok: false, error }
+     */
+    pin(id, pinned = true, { speaker = null } = {}) {
+        if (this.store && this.sourceFor(speaker) !== 'owner') {
+            const owner = this.settings.only_chat_with?.[0] ?? 'the owner';
+            return { ok: false, error: `Only ${owner} can pin or unpin a memory; ask first.` };
+        }
         return this.attempt('pin a memory', () => {
             const memory = this.store.get(id);
             if (!memory || memory.forgotten_at !== null) return { found: false };
+            // a refusal, not a failure: it replaces the ok of attempt and is not logged
+            if (pinned && !memory.pinned && this.store.pinned({ limit: PINNED_LIMIT }).length >= PINNED_LIMIT)
+                return { ok: false, error: `${PINNED_LIMIT} memories are pinned already, which is the most. Unpin one first.` };
             this.store.update(id, { pinned });
             return { found: true };
         });

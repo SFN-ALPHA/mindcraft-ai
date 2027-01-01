@@ -20,8 +20,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 ## Memory in the bot
 
-- **A `place` memory is stamped with where the bot stood, not where the thing is.** In the rehearsal, "the spare diamonds are in the vault chest under the main stairs" was saved as a place at the bot's position, far from any base. Give `!remember` a way to say whether the thing is here, and attach a position only then.
-- The model pins memories on its own initiative. Pinned memories are in every prompt (at most eight are shown), so decide whether only the owner's request may pin.
+- A memory's position cannot be changed after it is saved (it must be forgotten and saved again), and `!remember`'s `where` cannot name another dimension.
 - Stopping the service does not close the memory store cleanly (a WAL file is left). Nothing is lost, since the WAL is replayed at the next start, but the bot should close the store on SIGTERM.
 - The first recall after the embedding model has been idle waits 1.5 seconds, gets no vector in time and falls back to keywords; the request still warms the model for the next turn.
 - `!forget` hides a memory but not the conversation in which it was said; `!recall` can still show that under past conversations. Decide whether forgetting should also hide the turns.

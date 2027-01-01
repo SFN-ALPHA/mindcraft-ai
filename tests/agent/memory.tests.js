@@ -9,7 +9,7 @@ import { AgentMemory } from '../../src/agent/memory/service.js';
 
 export const tests = [
     {
-        name: 'memory saves a place, recalls it with where it was saved, and forgets it',
+        name: 'memory saves a place, recalls it with where it is, and forgets it',
         run: async ({ bot, at, teleport }) => {
             // a folder of its own, so that nothing of the bot's is read or left behind
             const dir = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-memory-'));
@@ -26,7 +26,8 @@ export const tests = [
                 await teleport(10, 0, 10);
                 const spot = at(10, 0, 10);
 
-                assert.equal(await run('!remember("the test chest is by the birch tree", "place")'), 'Remembered as #1.');
+                assert.match(await run('!remember("the test chest is by the birch tree", "place", "here")'),
+                    /^Remembered as #1, at x -?\d+, y -?\d+, z -?\d+\.$/);
                 const found = await run('!recall("where is the chest")');
                 assert.match(found, /the test chest is by the birch tree/);
                 assert.match(found, /in overworld/);
@@ -36,6 +37,13 @@ export const tests = [
 
                 // back where it was saved, it is in the prompt without being asked for
                 assert.match(await agent.memory.recallFor([]), /place, just now, \d blocks? away: the test chest/);
+
+                assert.equal(await run('!remember("the test vault is far off", "place", "1000 20 -1000")'),
+                    'Remembered as #2, at x 1000, y 20, z -1000.');
+                assert.match(await run('!recall("vault")'), /at x 1000, y 20, z -1000 in overworld/);
+                assert.equal(await run('!remember("the test diamonds are under the stairs", "place")'),
+                    'Remembered as #3, with no position.');
+                assert.doesNotMatch(await run('!recall("diamonds")'), /at x|blocks? away/);
 
                 assert.equal(await run('!forget(1)'), 'Forgot #1.');
                 assert.doesNotMatch(await run('!recall("where is the chest")'), /birch/);
