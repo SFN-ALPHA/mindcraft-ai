@@ -13,7 +13,9 @@ What the bridge costs, to be measured in Milestone 0:
 - Chests, signs and block placing go through a translation layer and may misbehave in small ways.
 - If the server runs with `online-mode=true`, the bot's Microsoft account is set up in ViaProxy, not in `settings.js`.
 
-When mineflayer supports 26.4, the bridge is removed.
+When mineflayer supports 26.4, the bridge is removed. Checked again on 2027-01-01: the newest release, 4.39.1, still stops at 26.1. Support for 26.2 to 26.4 is open work upstream, in minecraft-data (the data and packet layouts of 26.3 and 26.4) and in mineflayer ("Handle 26.4 gameplay after login"). Doing it in this fork would mean generating and correcting three versions of game data and packet layouts, following the gameplay changes in mineflayer and the libraries beside it, and carrying the patches until upstream catches up: weeks of work that upstream is already doing.
+
+The switch, once a release supports 26.4: pin it, set `minecraft_version` to the server's, run the in-world tests directly against the 26.4 test server, and if they pass, point the bot at the server and sign the account in with mineflayer's own Microsoft login in place of ViaProxy's.
 
 ## Bot account
 
