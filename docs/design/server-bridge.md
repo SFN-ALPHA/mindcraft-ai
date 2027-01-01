@@ -41,3 +41,17 @@ A Paper 1.21.11 jar is also downloaded, as a fallback baseline if 26.1 support p
 - **Kick on 26.2 and later.** The server allows one position packet per client tick and resets the count only on the client's end-of-tick packet. Mineflayer never sends that packet, so the server kicked the bot about a second after it joined: "Invalid move player packet received". Read from the decompiled 26.4 server (`ServerGamePacketListenerImpl.handleMovePlayer`, `receivedPositionThisTick`); the rule is absent in 26.1.2. This is not a ViaProxy fault. Fixed by `src/jarvis/tick_end.js`, with unit tests.
 - **ViaProxy CLI.** `--backend-version 26.4` crashes its argument parser, which reads the value as a number. Leave the version to auto-detect, or use a config file with the version quoted.
 - **A flaky upstream test.** "gives up" in the skills suite failed about one run in three on both servers, with or without the bridge fix. It now waits for the bot to land first.
+
+## A teleport left unanswered
+
+The server teleports a bot when it joins, respawns, is moved by `/tp` or is put back after a bad move. Mineflayer answers with `teleport_confirm` and then `position_look`. Behind the bridge the answer is only complete with the second:
+
+- ViaBackwards keeps the id from `teleport_confirm` and sends the server's accept-teleport packet, which since 26.3 carries the position and rotation, only when the next `position_look` arrives.
+- Until then the 26.4 server waits for the bot's position. It ignores its movement and every right-click on a block (placing, doors, chests, crafting tables). A placement is answered with block updates that change nothing: "Server refused to place …: the block is still air". The server does not resend the teleport and logs nothing.
+- It lasts until the bot happens to send a `position_look` (moves and turns in the same tick) or answers a later teleport.
+
+Upstream's throttle on movement packets held or dropped that `position_look` whenever another position packet had gone out less than 50 ms earlier, so a teleport while walking or falling could leave the bot like this. It now lives in `src/jarvis/position_throttle.js`, with this rule:
+
+- The first `position_look` after a `teleport_confirm` goes out at once, whenever it comes.
+- A `teleport_confirm` discards the held packet, which describes where the bot was before.
+- Otherwise movement packets stay 50 ms apart. Of those held back the newest wins, and a position and a look are combined into one `position_look`, so neither is lost.

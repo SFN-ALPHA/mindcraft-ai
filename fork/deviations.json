@@ -11,7 +11,7 @@
         { "file": "src/agent/commands/index.js", "reason": "the command list includes the commands this fork adds, from src/jarvis/commands/index.js" },
         { "file": "src/models/prompter.js", "reason": "a profile can keep its system prompt identical between turns: conversing_context is sent after the conversation; $RECALL puts long-term memory in the prompt $OWNER names who the bot works for and $BASE puts the base book in it" },
         { "file": "src/process/agent_process.js", "reason": "an agent that exits quickly is retried with a growing delay, not given up on; a pending retry can be cancelled" },
-        { "file": "src/utils/mcdata.js", "reason": "minecraft_version is read when the bot is made, so the setting is used; tick_end packets keep the bot connected to 26.2+ servers" },
+        { "file": "src/utils/mcdata.js", "reason": "minecraft_version is read when the bot is made, so the setting is used; tick_end packets keep the bot connected to 26.2+ servers; the position throttle is replaced by one that never holds back the answer to a teleport, which left a 26.4 server behind ViaProxy ignoring the bot" },
         { "file": "tests/agent/harness.js", "reason": "startAgent passes the --version of the in-world runner to the agent process" },
         { "file": "tests/agent/run.js", "reason": "--version tells the bots their Minecraft version behind a protocol proxy, and the fork's own test files are run" },
         { "file": "tests/agent/site.js", "reason": "connect takes the --version of the in-world runner for the test bot" },
