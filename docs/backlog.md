@@ -50,7 +50,6 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 ## Deploy and tools
 
 - Releases that failed and were never rolled back are not pruned.
-- The container's profile (`/etc/mindcraft/jarvis.json`) is a hand-made copy of `profiles/jarvis.json` with the placeholders filled in, so it drifts when the repo's profile changes. The deploy should render it from the repo profile plus a small private file of values.
 - `tools/remote-test.sh` runs the bot as the admin user, so do not test code generation that way.
 - `patch-package` warns at every install that the minecraft-data patch was written for 3.97.0 and is applied to 3.120.0. It applies, and this is upstream's state; regenerate the patch to silence it.
 

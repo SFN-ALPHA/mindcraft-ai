@@ -40,7 +40,7 @@ The workstation has no `node_modules`. Tests run in the container through `tools
 ## Deploying
 
 - `deploy/deploy.sh develop` builds a release in the container and switches to it; [deploy/README.md](deploy/README.md) has the whole procedure and the rollback.
-- The container's config files (`/etc/mindcraft/`, `/etc/viaproxy/`) are never overwritten by a deploy. The deployed profile is a hand copy of `profiles/jarvis.json` with the placeholders filled in: rebuild it when the repo's profile changes.
+- The container's config files (`/etc/mindcraft/`, `/etc/viaproxy/`) are never overwritten by a deploy. The deployed profile is built at each start from the release's `profiles/jarvis.json`, with the install's own values from `/etc/mindcraft/jarvis.json` laid over it.
 - The MindServer web page has no login. Reach it through an SSH tunnel only, and close the tunnel afterwards.
 
 ## Writing

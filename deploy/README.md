@@ -14,6 +14,7 @@ Two systemd services run in the container. No Docker.
 | `/opt/mindcraft/current` | link to the live release | `deploy` | all |
 | `/var/lib/mindcraft/bots/` | memory, histories, code, logs, chat log | `mindcraft` | `mindcraft` |
 | `/var/lib/mindcraft/sessions/` | saved sessions | `mindcraft` | `mindcraft` |
+| `/var/lib/mindcraft/home/profile.json` | the profile the bot runs, built at each start. Do not edit it | `mindcraft` | `mindcraft` |
 | `/var/lib/viaproxy/` | ViaProxy's folder. `saves.json` holds the Microsoft token | `viaproxy` | `viaproxy` |
 | `/etc/mindcraft/` | the bot's config | root | `mindcraft` |
 | `/etc/viaproxy/viaproxy.yml` | ViaProxy's config | root | `viaproxy` |
@@ -58,7 +59,7 @@ Then, in the container, edit the config with `sudoedit` or `sudo nano`:
 
 - `/etc/viaproxy/viaproxy.yml`: set `backend.address` (`MC_HOST:MC_PORT`) to the server. Leave `bind-address` alone.
 - `/etc/mindcraft/keys.json`: `{"EMBEDDING_API_KEY": "..."}` if the embedding endpoint needs a key. Readable by the bot's user only; never commit a real one.
-- `/etc/mindcraft/jarvis.json`: set `MODEL_HOST`, as an IP address. Set `name` from `BOT_ACCOUNT_NAME` to the bot account's Java name, exactly. Set `EMBED_HOST` in `memory_embedding` to the embedding server, or remove the entry to recall by words and places only.
+- `/etc/mindcraft/jarvis.json`: only what differs per install (see [The profile](#the-profile)). Set `MODEL_HOST`, as an IP address. Set `name` from `BOT_ACCOUNT_NAME` to the bot account's Java name, exactly. Set `EMBED_HOST` in `memory_embedding` to the embedding server, or set `"memory_embedding": null` to recall by words and places only.
 - `/etc/mindcraft/jarvis.env`: the settings. Keep `minecraft_version` at `26.1`, and set `world` to a short name for the world (a new name starts its own places and events).
 - `/etc/mindcraft/keys.json`: `{}` is enough for the local model.
 
@@ -71,6 +72,33 @@ Then sign in (below), whitelist the account, load the egress rules (below), and 
 ```sh
 deploy/deploy.sh develop
 ```
+
+## The profile
+
+The persona, the prompts and the model settings come from the release's `profiles/jarvis.json`.
+`/etc/mindcraft/jarvis.json` holds only what differs per install: `name`, and the `url` of `model` and of `memory_embedding`.
+At each start `jarvis.service` lays it over the release's profile and runs the bot on the result.
+
+- A key in `/etc/mindcraft/jarvis.json` replaces the release's value, except that two objects are merged key by key, one level deep: a `model` there with only a `url` keeps the release's `api`, `model` and `params`.
+- A key set to `null` is removed from the profile, also inside such an object.
+- To override a prompt on purpose, add its key, such as `conversing`, with the whole text. It then stays as written when the release's prompt changes.
+
+The journal names what the file overrides at each start, for example
+`profile: name, model, memory_embedding from /etc/mindcraft/jarvis.json; the rest from the release`.
+If a prompt is in that list and you did not mean it, remove it from the file.
+
+A `profiles` entry in `jarvis.env` is ignored.
+
+### An install from before this
+
+Its `/etc/mindcraft/jarvis.json` may be a full copy of the profile, which overrides every prompt. In this order:
+
+1. Deploy the new version.
+2. Copy `deploy/` to the container and run `install.sh` again, as in the first install. This updates the unit.
+3. Cut `/etc/mindcraft/jarvis.json` down to `name`, the `url` of `model` and the `url` of `memory_embedding`, as in `config/jarvis.json.example`.
+4. `sudo systemctl restart jarvis`
+
+Do not do step 2 before step 1: the new unit needs files from the new release.
 
 ## Egress rules
 
@@ -181,6 +209,9 @@ deploy/rollback.sh           # go back to the one deployed before the current on
 A rollback changes the code only. It does not change memory or config.
 The release you left is marked. A later rollback skips it, until you deploy it again.
 
+The current unit cannot start a release from before [the profile](#the-profile) was built at each start.
+To go back that far, also run `install.sh` from that version's `deploy/` and restore a full `/etc/mindcraft/jarvis.json`.
+
 ## Logs and status
 
 ```sh
@@ -190,6 +221,9 @@ journalctl -u viaproxy -f
 ```
 
 The bot's own logs are also in `/var/lib/mindcraft/bots/`.
+
+`render-profile: ...` means the profile could not be built, so the bot does not start. The line names the file or
+the key to fix: usually a placeholder that is still unset, or a JSON mistake in `/etc/mindcraft/jarvis.json`.
 
 `output.log` is rotated weekly and 8 are kept (`/etc/logrotate.d/jarvis`).
 

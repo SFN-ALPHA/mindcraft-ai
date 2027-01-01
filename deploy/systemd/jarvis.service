@@ -15,9 +15,10 @@ WorkingDirectory=/opt/mindcraft/current
 EnvironmentFile=/etc/mindcraft/jarvis.env
 # main.js runs on its defaults when it cannot read SETTINGS_JSON
 ExecStartPre=/usr/local/bin/node /usr/local/lib/mindcraft/check-settings.cjs
-ExecStartPre=/usr/bin/bash -c '! grep -q MODEL_HOST /etc/mindcraft/jarvis.json || { echo "set MODEL_HOST in /etc/mindcraft/jarvis.json" >&2; exit 1; }'
+# built at each start, so the prompts are the live release's and /etc holds only what differs per install
+ExecStartPre=/usr/local/bin/node /opt/mindcraft/current/deploy/render-profile.cjs /opt/mindcraft/current/profiles/jarvis.json /etc/mindcraft/jarvis.json /var/lib/mindcraft/home/profile.json
 ExecStartPre=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh listen
-ExecStart=/usr/local/bin/node main.js --profiles /etc/mindcraft/jarvis.json
+ExecStart=/usr/local/bin/node --require /opt/mindcraft/current/deploy/drop-env-profiles.cjs main.js --profiles /var/lib/mindcraft/home/profile.json
 TimeoutStartSec=180
 Restart=always
 RestartSec=10

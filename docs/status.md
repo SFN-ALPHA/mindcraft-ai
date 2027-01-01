@@ -15,7 +15,7 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Restarts | An agent that exits quickly is retried after 5, 10, 20 … up to 300 seconds, forever |
 | Prompt layout | `conversing_context` keeps the system prompt identical between turns. A warm turn went from about 20 seconds to about 7. See [design/model-latency.md](design/model-latency.md) |
 | Persona | `profiles/jarvis.json`, approved by the owner |
-| Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
+| Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard; the profile the bot runs is built at each start from the release's profile and the install's own values. Installed in the container and rehearsed against a local test server with the real model |
 | Layout | Everything the fork added under `src/` is in `src/fork/`; unused upstream files (Docker, the Python wrapper, example profiles) are removed; the package is `mindcraft-ai` 0.1.0; `tools/check.sh` runs every check; [architecture.md](architecture.md) explains how the program is put together |
 | Base book | Named places, zones and standing rules per world, nine commands, a digest in the prompt (`$BASE`). See [design/base-book.md](design/base-book.md) |
 | Block guard | Nothing is dug or placed inside a protected zone, by command, skill, plugin or generated code; a farm zone lets its crop be worked; the pathfinder plans around protected blocks; an unreadable base book protects everything. See [design/guard.md](design/guard.md) |
@@ -24,14 +24,13 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Memory store | `src/fork/memory/`: built, reviewed twice, merged |
 | Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, it saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
-| Tests | Unit: 499 tests, 497 pass, 2 skipped. In-world: 79 of 79, both directly on Paper 26.1.2 and through the bridge on Paper 26.4. CI on GitHub runs the unit tests and the lint on every push |
+| Tests | Unit: 509 tests, 507 pass, 2 skipped. In-world: 81 of 81, both directly on Paper 26.1.2 and through the bridge on Paper 26.4. CI on GitHub runs the unit tests and the lint on every push |
 
 ## Next
 
-1. **Rerun both in-world suites** and update "Tests": the third round of access fixes added in-world tests.
-2. **Try Milestone 1 with the real model** in the container, against the local test server: mark a zone by talking, ask for something inside it, let a second player in and revoke them. The in-world tests use a scripted model.
-3. **Go live**, once the bot's account is signed in: see "State of the container". At the first join, check that the owner's chat and whispers are heard: names are taken from the chat line and must match exactly, so a server that adds a rank or team prefix to names would have the owner ignored.
-4. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
+1. **Try Milestone 1 with the real model** in the container, against the local test server: mark a zone by talking, ask for something inside it, let a second player in and revoke them. The in-world tests use a scripted model.
+2. **Go live**, once the bot's account is signed in: see "State of the container". At the first join, check that the owner's chat and whispers are heard: names are taken from the chat line and must match exactly, so a server that adds a rank or team prefix to names would have the owner ignored.
+3. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
 
 ## Known problems
 
@@ -53,7 +52,7 @@ Left from the rehearsals; all of it changes at the first production deploy:
 
 - The bot's service is stopped. ViaProxy's config points at the local test server with no account sign-in.
 - The settings say `"world": "rehearsal"`. Set the real world's name before going live; it can never be changed afterwards without moving that world's memories.
-- The bot's profile in the container was built by hand from `profiles/jarvis.json` with the placeholders filled in. Rebuild it whenever the repo's profile changes.
+- The bot's profile file in the container is still a full hand copy of an old `profiles/jarvis.json`, and the installed unit is the old one. The profile is now built at each start from the release's profile; the upgrade steps are in [deploy/README.md](../deploy/README.md), under "An install from before this". This has not been run under systemd yet.
 - The memories, backups and conversation history made during the rehearsal were moved out of the bot's folder into a `rehearsal-…` folder beside it, so production starts with an empty memory.
 - The two test servers run as services, bound to localhost. The in-world tests need operator rights and build in the world, so they run only against these, never against a real server.
 - Talking to the running bot for a test: `node tests/talk.js <bot name> "<text>" --from <owner name> --quiet 30`. A shorter quiet window returns before the model answers.
