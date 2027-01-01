@@ -31,7 +31,7 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 | # | Milestone | What it delivers | Status |
 | --- | --- | --- | --- |
 | 0 | Foundations | `upstream` remote and `v0.2.0` tag; a first install with dependencies pinned to the versions the patches target (npm's newest minecraft-data is 3.120.0, the patch targets 3.97.0), then a committed lockfile; Node 22; the two test servers; both upstream suites passing on each, with bridge defects listed; the LXC container running ViaProxy and the unmodified bot against the local model; turn latency measured cold, warm and contended; restart fix; deploy and rollback procedure; CI | Done, except the bot account's sign-in |
-| 1 | Base book, protection and access | Plan Milestone 1, plus owner-only listening with temporary guests | Not started |
+| 1 | Base book, protection and access | Plan Milestone 1, plus owner-only listening with temporary guests | Built and tested; not yet tried with the real model. The optional server-side mirror (a WorldGuard region) is not set up |
 | 2 | Memory | A dated journal, recall over the journal and saved histories, resumable jobs, safe writes of `memory.json`; and structure memory: capture a build as a template and describe it. See [design/structures.md](design/structures.md) | Store and template capture built; wiring into the bot is next |
 | 3 | Storage | Plan Milestone 2 | Not started |
 | 4 | Farming | Plan Milestone 3 | Not started |

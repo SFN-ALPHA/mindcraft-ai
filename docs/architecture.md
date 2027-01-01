@@ -107,12 +107,15 @@ The reply goes out through `routeResponse` and `openChat`: as whispers to the `o
 | Upstream file | What the hook does | Calls into |
 | --- | --- | --- |
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/jarvis/memory/service.js` |
-| `src/agent/agent.js` | Opens long-term memory at start and closes it in `cleanKill`; tells the model once about a recovery or failed backup; records `current_speaker`, so memory commands know who asked | `src/jarvis/memory/service.js` |
-| `src/agent/commands/index.js` | Appends the fork's commands to the command list | `src/jarvis/commands/index.js` |
+| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers answers to guests too; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/jarvis/memory/service.js`, `src/jarvis/base/book.js`, `src/jarvis/base/guard.js`, `src/jarvis/access/service.js`, `src/jarvis/access/death.js` |
+| `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/jarvis/commands/index.js`, `src/jarvis/access/service.js` |
+| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/jarvis/base/guard.js` |
+| `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
+| `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/jarvis/access/service.js` |
 | `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename) | `src/jarvis/memory/service.js` (through `agent.memory`) |
-| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER` and `$RECALL` | `src/jarvis/prompt_layout.js` |
+| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL` | `src/jarvis/prompt_layout.js`, `src/jarvis/base/book.js` |
 | `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/jarvis/restart_policy.js` |
-| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets | `src/jarvis/tick_end.js` |
+| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/jarvis/tick_end.js`, `src/jarvis/position_throttle.js` |
 
 Not every change outside `src/` has a marker. The full list of changed upstream files is `fork/deviations.json`.
 
@@ -129,9 +132,26 @@ A model server such as llama.cpp can reuse its work on the part of a prompt that
 
 The design, including parts not built yet, is in [design/memory.md](design/memory.md).
 
+### The base book and the block guard: `src/jarvis/base/`
+
+- `book.js` (`BaseBook`, `agent.base`) keeps named places, zones and standing rules in one JSON file per world, `bots/<name>/base/<world>.json`. It may be edited by hand: it is read again before every change, replaced whole on every save, and never written over when it can't be understood. `digest` is what `$BASE` puts in the prompt.
+- `zones.js` is the pure part of the guard: which zones hold a position, and whether a block may be dug or placed there, with the exception for a farm's own crop.
+- `guard.js` (`installGuard`) wraps the bot's own block-changing functions (`dig`, the placing functions, tools and buckets used on blocks), so that commands, skills, plugins and generated code are all bound, and filters the pathfinder's moves so that no step digs or places in a protected zone. A book that can't be read protects everything.
+
+See [design/base-book.md](design/base-book.md) and [design/guard.md](design/guard.md).
+
+### Access control: `src/jarvis/access/`
+
+- `service.js` (`Access`, `agent.access`) decides who is heard, whose turn a command belongs to, and whether it may run. Owners are the names in `only_chat_with`; with none, it is off and upstream's behaviour stands.
+- `store.js` keeps the guests and their expiry in `bots/<name>/access.json`. `policy.js` classifies every command as allowed for guests or not; one that is missing is refused for guests, and a unit test fails until it is classified.
+- `work.js` records who asked for the running action, so that a guest cannot stop the owner's work and a revoke stops only the guest's.
+- The check sits in `executeCommand`, which every command passes.
+
+See [design/access.md](design/access.md).
+
 ### Commands: `src/jarvis/commands/`
 
-`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
+`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!unmarkZone`, `!addRule`, `!removeRule` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
 
 ### Structure templates: `src/jarvis/templates/`
 
@@ -140,6 +160,10 @@ A template is a build recorded block by block, relative to its lowest corner. `t
 ### End-of-tick packets: `src/jarvis/tick_end.js`
 
 Mineflayer does not send the `tick_end` packet. Servers from 26.2 kick a client that sends two positions without one between them. `sendTickEnds` adds the packet when the protocol in use has it.
+
+### The position throttle: `src/jarvis/position_throttle.js`
+
+Upstream holds back a movement packet that follows another within 50 ms. Its own version could drop the packet that answers a teleport, and behind the bridge a server from 26.3 on then ignores the bot's movement and its clicks on blocks. This one never holds a teleport's answer, and of the packets it holds the newest wins. See [design/server-bridge.md](design/server-bridge.md).
 
 ### Restart policy: `src/jarvis/restart_policy.js`
 
@@ -171,6 +195,8 @@ Each bot writes under `bots/<name>/`:
 | `memory.db` (with `-wal` and `-shm`) | Long-term memory |
 | `backups/` | Daily database backups (14 days kept) and copies made before a migration |
 | `templates/` | Structure templates |
+| `base/<world>.json` | The base book of each world |
+| `access.json` | The guests the owner has let in, and until when |
 | `action-code/` | Generated code |
 | `logs/` | Every prompt and answer, when `log_all_prompts` is on |
 | `screenshots/` | Images taken for the vision model |
@@ -197,7 +223,7 @@ Details are in [tests/README.md](../tests/README.md). The in-world tests build i
 
 | I want to... | Look at or add |
 | --- | --- |
-| Add a command | A new object in `src/jarvis/commands/` (a new file is added to its `index.js`), with unit tests. Its docs reach the model automatically. Fork commands count as queries: one that moves the bot must run through `agent.actions.runAction`, and `isAction` in `src/agent/commands/index.js` will not know it is an action |
+| Add a command | A new object in `src/jarvis/commands/` (a new file is added to its `index.js`), with unit tests, and a line in `POLICY` in `src/jarvis/access/policy.js` saying whether a guest may run it. Its docs reach the model automatically. Fork commands count as queries: one that moves the bot must run through `agent.actions.runAction`, and `isAction` in `src/agent/commands/index.js` will not know it is an action |
 | Add a prompt placeholder | `replaceStrings` in `src/models/prompter.js`, above the `$RECALL` block, which stays last. If it changes between turns, add it to `PER_TURN` in `src/jarvis/prompt_layout.js` and use it in `conversing_context` |
 | Change how the bot talks | `profiles/jarvis.json`; see [design/persona.md](design/persona.md) |
 | Remember a new kind of thing | `KINDS` in `src/jarvis/memory/store.js` and the `kind` description in `src/jarvis/commands/memory.js`. If it has a location, also look at `PLACED_KINDS` and `VISIBLE` in the store. A new table or column is a new migration at the end of `MIGRATIONS` in `src/jarvis/memory/schema.js`; never edit a released one |
@@ -213,6 +239,9 @@ Jarvis runs in a dedicated Linux container under systemd, without Docker. ViaPro
 
 - [design/memory.md](design/memory.md): what long-term memory keeps, how it saves and recalls, and how it is kept safe.
 - [design/structures.md](design/structures.md): remembering structures as templates and building from them.
+- [design/base-book.md](design/base-book.md): the book of places, zones and standing rules.
+- [design/guard.md](design/guard.md): what is refused inside a protected zone, and what is not covered.
+- [design/access.md](design/access.md): owners, guests, and where each rule is enforced.
 - [design/server-bridge.md](design/server-bridge.md): joining a newer server through ViaProxy.
 - [design/model-latency.md](design/model-latency.md): the model host, measured turn times and the prompt layout.
 - [design/persona.md](design/persona.md): how Jarvis speaks and behaves.

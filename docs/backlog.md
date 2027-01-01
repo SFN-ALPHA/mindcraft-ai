@@ -33,6 +33,13 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - `!recall` shows where the bot stood when a memory was saved, which is not always where the thing is.
 - The in-world tests leave `bots/test_agent/memory.db` in the test machine's checkout copy.
 
+## Access
+
+- A guest's prompt holds the shared conversation, so the owner's earlier messages, what an owner's `!recall` returned and the rolling summary can come out in an answer to a guest. Give a guest's turn only the turns since that guest was let in, and no summary.
+- When a goal is held because a guest spoke and the owner is away, the notice is whispered once, possibly to nobody. Keep it for when the owner next speaks.
+- On a server that puts a rank or team prefix on names, nobody is heard, the owner included, because a sender's name must match the chat line exactly. Support a configured name format if such a server is ever used.
+- For guests, `!collectBlocks` refuses some ordinary blocks (cobblestone, sandstone, terracotta, obsidian, moss). Widen the list if it gets in the way.
+
 ## Memory store
 
 - `open` checks the live file with `quick_check`. A lost write that leaves the row count unchanged passes it; the daily backup's full check is the backstop, so a failed backup must be reported loudly by the calling code.
@@ -45,7 +52,6 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - Releases that failed and were never rolled back are not pruned.
 - The container's profile (`/etc/mindcraft/jarvis.json`) is a hand-made copy of `profiles/jarvis.json` with the placeholders filled in, so it drifts when the repo's profile changes. The deploy should render it from the repo profile plus a small private file of values.
 - `tools/remote-test.sh` runs the bot as the admin user, so do not test code generation that way.
-- The CI workflow has never run.
 - `patch-package` warns at every install that the minecraft-data patch was written for 3.97.0 and is applied to 3.120.0. It applies, and this is upstream's state; regenerate the patch to silence it.
 
 ## Decisions for later

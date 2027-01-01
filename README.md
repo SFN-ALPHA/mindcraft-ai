@@ -16,6 +16,7 @@ Each item says whether it works today. "Works" means merged, with tests that pas
 ### It runs on a current server, and stays up
 
 - **Plays on Minecraft 26.4.** The pinned Mineflayer speaks up to 26.1. The bot joins newer servers through [ViaProxy](https://github.com/ViaVersion/ViaProxy), and the fork fixes the two things that stopped that from working: servers from 26.2 on kick a client that never sends the end-of-tick packet, and upstream ignored the `minecraft_version` setting. *Works.* See [docs/design/server-bridge.md](docs/design/server-bridge.md).
+- **Keeps its clicks.** Upstream throttles movement packets and could drop the one that answers a teleport. Behind the bridge a server from 26.3 on then ignores the bot's movement and every click on a block, without logging anything. The answer to a teleport is now never held back, and a click never overtakes a movement packet that is being held, which made the server refuse a block placed where the bot had just stood. *Works.*
 - **Comes back after a failure.** Upstream gives up on an agent that exits within ten seconds, which is exactly what a restarting Minecraft server causes. The fork retries with a growing delay, forever. *Works.*
 - **Installs the same way every time.** Dependencies are pinned to the versions the patches target, the lockfile is tracked, and a patch that fails to apply fails the install. Upstream's install could silently leave Mineflayer unpatched. *Works.*
 
@@ -44,6 +45,19 @@ The fork adds a memory store in a single SQLite file, using Node's built-in `nod
 
 The bot archives every conversation turn, saves and looks things up with `!remember`, `!recall`, `!forget` and `!pin`, and gets its pinned memories and the ones that bear on the conversation put into its prompt each turn. *Works in tests; not yet tried at length with a real model.* See [docs/design/memory.md](docs/design/memory.md).
 
+### It keeps a book of the base, and protects it
+
+- **The base book:** named places, zones and standing rules, exactly as given, one hand-editable file per world. Nine commands edit and show it, and a short digest is in the prompt, with the rules word for word. *Works.* See [docs/design/base-book.md](docs/design/base-book.md).
+- **The block guard:** inside a protected zone the bot cannot dig or place, whether the model asks with a command or writes code for it, because the bot's own block-changing functions are wrapped. A farm zone lets its own crop be harvested and sown. The pathfinder plans around protected blocks. If the book cannot be read, everything is protected until it is repaired. *Works.* See [docs/design/guard.md](docs/design/guard.md).
+
+### It listens to its owner
+
+- **Only the owner is heard.** Anyone else's chat, whispers and typed commands never reach the model. A sender's name is taken from the chat line and must match exactly.
+- **Guests by the owner's word:** `!allowUser` lets a named player in for a limited time and `!revokeUser` ends it, and the model can grant access only to a player the owner named in the message it is answering.
+- **Limits enforced where commands run:** every command is classified, and one that is not is refused for guests. A guest can ask for chores and items, but cannot change zones, rules, places, memory or access, run generated code, take from chests, or stop the owner's work.
+
+*Works in tests. It has been reviewed three times for ways around it; the fixes from the third review are not in yet (see [docs/status.md](docs/status.md)), and it has not been tried with a real model.* See [docs/design/access.md](docs/design/access.md).
+
 ### It has a character
 
 `profiles/jarvis.json` is a butler in the manner of the Iron Man character: semi-formal, dry, and working for his employer. *Works.* See [docs/design/persona.md](docs/design/persona.md).
@@ -63,12 +77,11 @@ See [deploy/README.md](deploy/README.md).
 
 In rough order. The full list, with what each milestone delivers, is in [docs/roadmap.md](docs/roadmap.md).
 
-- **Owner-only listening,** with temporary, revocable access for a named guest, enforced in code and not in the prompt.
-- **A base book and protected zones:** named places, and areas where the bot may not break or place blocks.
 - **Storage and farming:** deterministic commands to harvest, replant and put items in the right chest. See [docs/farming-and-storage-plan.md](docs/farming-and-storage-plan.md).
 - **Building from templates,** with materials fetched from storage.
 - **Chest-room sorting, mining inside a marked zone, exploring and mapping.**
 - **Travel through Nether portals** to remembered places. See [docs/design/travel.md](docs/design/travel.md).
+- **Working with its owner:** behaviour tests against the real model, jobs that survive interruption, a report at login, memory saved without being asked. Proposed in the roadmap.
 
 ## How it is built
 
@@ -82,8 +95,8 @@ None of them needs a language model or an API key.
 
 | What | Count | Run with |
 | --- | --- | --- |
-| Unit tests | 305 | `npm test` |
-| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 70 scenarios | `npm run test:agent` |
+| Unit tests | 474 | `npm test` |
+| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 79 scenarios | `npm run test:agent` |
 
 The in-world tests need operator rights and build in the world. Run them only against a throwaway server, never a world you care about. `tools/remote-test.sh` runs either suite on a separate test machine; see the comments at its top.
 
@@ -111,6 +124,8 @@ To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft
 | `docs/backlog.md` | Small known issues |
 | `src/jarvis/memory/` | The memory store |
 | `src/jarvis/templates/` | Structure templates |
+| `src/jarvis/base/` | The base book and the block guard |
+| `src/jarvis/access/` | Who the bot listens to, and what a guest may run |
 | `src/jarvis/commands/` | The commands this fork adds |
 | `deploy/` | Install, deploy and rollback for a systemd container |
 | `tools/` | Remote test runner, model latency tool |
