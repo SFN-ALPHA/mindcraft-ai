@@ -144,5 +144,40 @@ node tools/import-structures.js --jar cache/mojang_<version>.jar --match village
 - **`structure_void`** is a palette entry that means "whatever is there": a position the file does not list, or lists as structure void. It is not built, not counted as a material and not compared. A jigsaw block is imported as the block it turns into.
 - **Turning.** `rotate.js` turns a template by quarter turns, clockwise from above, with its signs and learned facts. A block is turned by the properties that name a direction, so no list of block names is needed.
 - **Aged blocks.** The game changes some blocks as it places a structure, such as cobblestone to mossy cobblestone. The import does not guess at this. `sameKind` in `structure_nbt.js` says which blocks stand for each other, for the comparison to use.
-- **Not yet:** finding which template a damaged building is, at which turn, and listing the repairs.
+
+## Finding the reference and listing a repair
+
+Given a damaged building and a library of templates, `fit.js` says which one it is and how it lies, and `repair.js` lists what a repair has to do. Both are pure and change nothing in the world. No command uses them yet.
+
+**Matching a block.** Only the properties the template lists count, so a fence listed without sides matches any fence. Properties that change with use are skipped, and so are those the game works out from the neighbours (a stair's shape, the sides of fences, walls and panes, `snowy`, `in_wall`, a chest's type), because damage changes them and a builder cannot choose them.
+
+| Class | Meaning |
+| --- | --- |
+| same | the block the template wants |
+| kin | one that stands for it, such as mossy cobblestone for cobblestone; not a fault |
+| turned | the right block, set another way |
+| missing | air is there, or something that flows, falls or grows in by itself: water, snow, plants, leaves, and soil or loose ground such as dirt, sand and gravel |
+| other | another block is there, including stone, logs and cobblestone, which do not get there by themselves |
+| extra | a built block where the template has air |
+| free | the template says "whatever is there", or wants air and no built block is there |
+| unloaded | too far away to read |
+
+**Scoring a placement** (a turn and the lowest corner). Each block of the building that matches counts 1, ground and plants 0.1, because they say little about which building it is. `other` costs 3 times that weight, `turned` and `extra` 2, and each built block of the box that lies outside the placement 0.5. A missing block costs only 0.05, which breaks ties and no more: a damaged building has much missing. Every offset up to two blocks beyond the box is tried, the offsets where the rarest blocks line up first, and one that cannot come within 15 of the best is dropped early.
+
+**What is refused.** A fit is not named when less than 25% of the template stands, when fewer than 12 of its blocks match (half of a smaller template), when more than 4 blocks and more than 15% of the matched ones contradict it, or when it accounts for less than 40% of the built blocks standing there. The refusal says which.
+
+**Too close to call.** Two placements that expect different blocks, explain what stands about equally well and have about the same share of it standing are both returned, with where they differ and in what, so the model can ask the owner or look closer. This also covers one house at two turns when the part that told them apart is gone.
+
+**The repair plan** holds:
+
+- `ground`: what is missing under the footprint and one block around it, each column down to something firm, at most 8 blocks. It takes what lies at that depth in the land a little further out, with dirt instead of grass under the house and snow where snow lies around. It is filled first.
+- `place`: every missing block with its turned entry. Everything that stands by itself comes first, from the bottom layer up, with fences, walls and panes after the other blocks of their layer. Then what needs a neighbour (doors, beds, torches, ladders, carpets, rails, signs, plants), again from the bottom up. `clear` names what has to be dug out first.
+- `replace`: blocks that are `other` or `turned`.
+- `extra` and `debris`: built blocks, and natural ones above ground, where the template has air.
+- `materials`: items for `place`, a door or a bed being one, and separately for `ground`.
+- `text`: the same in at most 1,500 characters, with what is unsure.
+
+**Never without the owner's word:** nothing in `replace` is changed, since the owner may have changed the house on purpose, and nothing in `extra` is removed.
+
+**Where it falls short.** A build whose blocks all stood in the part that is gone (a farm, an animal pen) leaves nothing to tell it by. Templates are compared one by one, so a damaged build that no template holds is refused, not completed.
 
