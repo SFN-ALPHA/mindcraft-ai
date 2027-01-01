@@ -11,7 +11,7 @@ export const MAX_READ_BACK = 700;
 
 const FIXTURES = [
     // the second half of a double chest is the same chest
-    ['chests', 'chest', c => (/^(chest|trapped_chest|barrel|ender_chest)$|shulker_box$/.test(c.name)) && c.properties.type !== 'right'],
+    ['chests', 'chest', c => (/^(chest|trapped_chest|barrel|ender_chest)$|shulker_box$|copper_chest$/.test(c.name)) && c.properties.type !== 'right'],
     ['beds', 'bed', c => c.name.endsWith('_bed') && c.properties.part !== 'head'],
     ['furnaces', 'furnace', c => /^(furnace|blast_furnace|smoker)$/.test(c.name)],
     ['lights', 'light', c => /torch$|lantern$|campfire$|candle$|_froglight$|^(glowstone|shroomlight|redstone_lamp|end_rod)$/.test(c.name)],

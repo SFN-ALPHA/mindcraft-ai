@@ -238,6 +238,9 @@ function wrapBot(bot) {
     wrap('consume', () => useRefusal(bot, bot.heldItem?.name));
 }
 
+// the pathfinder's own list of what it never digs has the plain chest and the furnace only
+const HOLDS_THINGS = /(chest|shulker_box|furnace)$|^(barrel|smoker|hopper|dropper|dispenser|brewing_stand|crafter|chiseled_bookshelf|decorated_pot|jukebox|lectern)$/;
+
 /**
  * Teaches a pathfinder Movements class the zones, for every instance of it: the default one, those the skills, the
  * plugins and generated code make, whether they reach the pathfinder through setMovements or getPathTo.
@@ -268,6 +271,8 @@ export function guardMovements(Movements) {
             const places = move.toPlace?.filter(p => !p.useOne) ?? [];
             if (!move.toBreak?.length && !places.length && !move.trampling) return true;
             if (walks_only && (move.toBreak?.length || places.length)) return false;
+            // nor through what holds things, zone or not: what is in it would lie on the floor
+            if (move.toBreak?.some(p => HOLDS_THINGS.test(bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? ''))) return false;
             zones ??= zonesNow(bot).filter(isProtected);
             if (move.toBreak?.some(position => digRefusal(bot, position, zones))) return false;
             const filled = places.map(p => ({ position: new Vec3(p.x + p.dx, p.y + p.dy, p.z + p.dz) }));

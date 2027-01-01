@@ -463,6 +463,18 @@ guardMovements(Movements);
 
 const move = (extra) => ({ x: 20, y: 64, z: 5, toBreak: [], toPlace: [], ...extra });
 
+test('no step of a path digs through a block that holds things, zone or not', () => {
+    const bot = makeBot([home]);
+    const names = ['barrel', 'trapped_chest', 'oxidized_copper_chest', 'red_shulker_box', 'hopper', 'blast_furnace'];
+    names.forEach((name, i) => bot.set(30 + i, 64, 5, name));
+    bot.set(40, 64, 5, 'stone');
+    const through = names.map((_, i) => move({ toBreak: [new Vec3(30 + i, 64, 5)] }));
+    const stone = move({ toBreak: [new Vec3(40, 64, 5)] });
+    const movements = new Movements(bot);
+    movements.neighbors = [...through, stone];
+    assert.deepEqual(movements.getNeighbors({}), [stone]);
+});
+
 test('no step of a path digs or places in a protected zone', () => {
     const bot = makeBot([home, field]);
     bot.set(3, 64, 3, 'wheat');
