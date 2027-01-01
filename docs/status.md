@@ -55,8 +55,8 @@ Left from the rehearsals; all of it changes at the first production deploy:
 
 - The bot's service is stopped. ViaProxy's config points at the local test server with no account sign-in.
 - The settings say `"world": "rehearsal"`. Set the real world's name before going live; it can never be changed afterwards without moving that world's memories.
-- The bot's profile file in the container is still a full hand copy of an old `profiles/jarvis.json`, and the installed unit is the old one. The profile is now built at each start from the release's profile; the upgrade steps are in [deploy/README.md](../deploy/README.md), under "An install from before this". This has not been run under systemd yet.
-- The memories, backups and conversation history made during the rehearsal were moved out of the bot's folder into a `rehearsal-…` folder beside it, so production starts with an empty memory.
+- The unit that builds the profile at each start is installed and has run under systemd. The install's own file holds only the account name and the two host addresses; the old full hand copy is kept beside it as a backup.
+- The memories, backups and conversation history of the first rehearsal were moved out of the bot's folder into a `rehearsal-…` folder beside it. The later rehearsals left two memories, a base book and a history for the world `rehearsal` in the bot's folder again: move them out the same way before going live, so production starts with an empty memory.
 - The two test servers run as services, bound to localhost. The in-world tests need operator rights and build in the world, so they run only against these, never against a real server.
 - Talking to the running bot for a test: `node tests/talk.js <bot name> "<text>" --from <owner name> --quiet 30`. A shorter quiet window returns before the model answers.
 
