@@ -5,11 +5,11 @@ import { Vec3 } from 'vec3';
 import { captureTemplate, compareTemplate, describeComparison, describeTemplate, nonAirBlocks } from '../templates/template.js';
 import { deleteTemplate, listTemplates, loadTemplate, saveTemplate } from '../templates/library.js';
 
-const dimensionOf = (bot) => String(bot.game.dimension).replace(/^minecraft:/, '');
-const itemCheck = (bot) => (name) => bot.registry.itemsByName[name] !== undefined;
+export const dimensionOf = (bot) => String(bot.game.dimension).replace(/^minecraft:/, '');
+export const itemCheck = (bot) => (name) => bot.registry.itemsByName[name] !== undefined;
 
 // reads the world in the form templates take it, null where the chunk is not loaded
-const blockReader = (bot) => (x, y, z) => {
+export const blockReader = (bot) => (x, y, z) => {
     const block = bot.blockAt(new Vec3(x, y, z));
     if (!block) return null;
     const result = { name: block.name, properties: block.getProperties() };
@@ -25,7 +25,7 @@ const blockReader = (bot) => (x, y, z) => {
 };
 
 // a command answers with a sentence whatever goes wrong
-const safely = (what, run) => (agent, ...args) => {
+export const safely = (what, run) => (agent, ...args) => {
     try {
         return run(agent, ...args);
     } catch (err) {
@@ -33,6 +33,17 @@ const safely = (what, run) => (agent, ...args) => {
         return `Could not ${what}: ${err.message}`;
     }
 };
+
+export function savedSummary(saved) {
+    const { size, materials } = saved;
+    let count = 0;
+    for (const _ of nonAirBlocks(saved)) count++;
+    const top = Object.keys(materials).sort((a, b) => materials[b] - materials[a]);
+    let res = `Saved template "${saved.name}": ${size.x} x ${size.y} x ${size.z} (x by y by z), ${count} blocks.`;
+    if (top.length > 0) res += ` Materials: ${top.slice(0, 5).map(item => `${materials[item]} ${item}`).join(', ')}`;
+    if (top.length > 5) res += ` and ${top.length - 5} more kinds`;
+    return res;
+}
 
 const nameParam = { type: 'string', description: 'the name of the template' };
 
@@ -54,15 +65,7 @@ export const templateCommands = [
             const template = captureTemplate(blockReader(agent.bot), { x: x1, y: y1, z: z1 }, { x: x2, y: y2, z: z2 },
                 { name, dimension: dimensionOf(agent.bot), itemExists: itemCheck(agent.bot) });
             if (template.error) return template.error;
-            const saved = saveTemplate(agent.name, template, { replace });
-            const { size, materials } = saved;
-            let count = 0;
-            for (const _ of nonAirBlocks(saved)) count++;
-            const top = Object.keys(materials).sort((a, b) => materials[b] - materials[a]);
-            let res = `Saved template "${saved.name}": ${size.x} x ${size.y} x ${size.z} (x by y by z), ${count} blocks.`;
-            if (top.length > 0) res += ` Materials: ${top.slice(0, 5).map(item => `${materials[item]} ${item}`).join(', ')}`;
-            if (top.length > 5) res += ` and ${top.length - 5} more kinds`;
-            return res;
+            return savedSummary(saveTemplate(agent.name, template, { replace }));
         })
     },
     {

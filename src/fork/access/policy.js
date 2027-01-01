@@ -16,7 +16,7 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!baseInfo', '!whoCanTalk'], { guest: true }),
+        '!compareTemplate', '!studyInfo', '!pointedAt', '!baseInfo', '!whoCanTalk'], { guest: true }),
     // moving and looking: over when the request is over
     ...group(['!stop', '!goTo', '!goToPlace', '!follow', '!moveAway', '!goToSurface', '!lookAt', '!viewChest',
         '!showVillagerTrades'], { guest: true, body: true }),
@@ -60,7 +60,8 @@ export const POLICY = Object.freeze({
     ...group(['!rememberPlace', '!forgetPlace'], { guest: false, cannot: 'change the places I know' }),
     ...group(['!protectArea', '!markZone', '!unmarkZone'], { guest: false, cannot: 'change the base\'s zones' }),
     ...group(['!addRule', '!removeRule'], { guest: false, cannot: 'change the rules' }),
-    ...group(['!captureTemplate', '!deleteTemplate'], { guest: false, cannot: 'change the saved templates' }),
+    ...group(['!captureTemplate', '!deleteTemplate', '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel'],
+        { guest: false, cannot: 'change the saved templates' }),
     // who is listened to is the owner's alone to say
     ...group(['!allowUser'], { guest: false, ownerOnly: true, needsName: true, cannot: 'change who I listen to' }),
     ...group(['!revokeUser'], { guest: false, ownerOnly: true, narrows: true, cannot: 'change who I listen to' }),

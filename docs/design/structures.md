@@ -115,3 +115,19 @@ So cobblestone, planks, glass, stripped logs, `_wood` blocks, smooth and cut sto
 - A hut of dirt or sand with no made block in it is not recognised as a build.
 - A room with a hole in it (a window without glass and with no sill, a broken roof) is not seen as shut in, and a cellar open to the sky is not seen as a cellar.
 - A build that is joined to another by a fence or a made path is taken as one with it.
+
+### The commands
+
+One build is studied at a time. The study is held in memory, and is dropped when another starts, when it is saved, on `!studyCancel` and after 30 minutes without use.
+
+| Command | What it does |
+| --- | --- |
+| `!pointedAt(player)` | names the block a player is looking at; for anything pointed at, not only builds |
+| `!studyBuild(x, y, z)` | grows the build from one block, and says what it found and what it would ask |
+| `!studyBox(x1, y1, z1, x2, y2, z2)` | the same from two corners |
+| `!studyAnswer(answers)` | takes answers like `tree=no, front=south` and reads the build back |
+| `!studyInfo` | the questions, the answers so far and the read back |
+| `!studySave(name, replace)` | saves the template with the facts a copy needs |
+| `!studyCancel` | drops the study |
+
+**The owner's yes is checked in code.** A save is refused until the read back has been given as it now stands, and the model's turn is refused until an owner has said something sent after that. It does not judge whether what he said was a yes. A command the owner types himself needs no more than the read back. With access control off only the read back is asked for.

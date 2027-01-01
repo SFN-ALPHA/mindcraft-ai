@@ -5,6 +5,7 @@ import { memoryCommands } from './memory.js';
 import { baseCommands } from './base.js';
 import { accessCommands } from './access.js';
 import { thinkingCommands } from './thinking.js';
+import { studyCommands } from './study.js';
 
 export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands, ...accessCommands,
-    ...thinkingCommands];
+    ...thinkingCommands, ...studyCommands];

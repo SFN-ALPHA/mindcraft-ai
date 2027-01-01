@@ -178,6 +178,19 @@ export class Access {
         this.owner_said.push(words);
     }
 
+    /** Where the talk is now, to ask later whether an owner has spoken since. */
+    position() {
+        return this.stamp;
+    }
+
+    // what came in before the position and was only read after it does not count: it can't answer what was said there
+    spokenSince(position) {
+        if (!this.enabled) return true;
+        if (!(this.owner_words_at > position)) return false;
+        const last = this.owner_said.at(-1);
+        return last?.at !== this.owner_words_at || last.sent > position;
+    }
+
     /** The moment a chat message came in, before it is translated, gathered or made to wait. */
     arrived() {
         return ++this.stamp;
