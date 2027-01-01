@@ -2,7 +2,7 @@
 
 The owner asked on 2027-01-01 for the bot to patrol an area in different search patterns, to explore it or to guard it. Not built. This is the design to plan Milestone 9 from.
 
-**One idea covers both uses: a route worked out by code over an area, walked as a job, with a rule for what to do about what it finds.** The model picks the area, the pattern and the purpose from what the owner says; code makes the route, walks it and reports. The model never steers step by step.
+**One idea covers both uses: a route worked out by code over an area and walked as a job, which reports what it sees.** The model picks the area, the pattern and the purpose from what the owner says; code makes the route and walks it, since steering step by step would take a model turn for every few blocks. What to do about a sighting is the model's decision, within what the owner allowed: the walk hands it the sighting and the tools, not a fixed reaction. Only what must be instant (defending itself, breaking off when hurt) is code.
 
 ## Where
 

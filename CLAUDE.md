@@ -7,6 +7,17 @@ One Minecraft helper bot for one owner, on a local model, deployed in a Linux co
 - Start from [docs/status.md](docs/status.md): what works, what is next, what is waiting on the owner.
 - End by updating it. Small known issues go in [docs/backlog.md](docs/backlog.md); the plan is [docs/roadmap.md](docs/roadmap.md); how the program is put together is [docs/architecture.md](docs/architecture.md).
 
+## What to build: tools, not scripts
+
+The goal is an agent: the model solves the owner's problem with the tools and the knowledge it has. So a new feature is, in this order:
+
+1. **A way to find out**: a command that reads the world or the bot's records and answers in short, regular text (what is in this chest, what stands on this site, what was seen on the round).
+2. **A way to act**: a small command that does one thing and says exactly what came of it, so the model can chain it with others and recover when a step fails.
+3. **Knowledge that lasts**: the base book, the storage record, templates, memory. Facts the model can look up, not behaviour written in code.
+4. **A coded skill, only where the outcome needs special coding**: something a chain of model turns cannot do well, because it needs precision (turning a stair the right way), speed (a reply takes 10 to 25 seconds, so forty steps cannot each be a turn), a search (a route, a plan over many chests) or safety (the block guard, access). Such a skill takes its instructions as arguments, shows its plan before it acts where that matters, and reports what it did step by step. It does not decide what the owner wants.
+
+Rules that follow: no command that hard-codes one scenario; the decision of what to do stays with the model and the owner; a plan made by code is returned as text the model can read, change and carry out with the small commands; safety is always code, never a tool the model may skip.
+
 ## Layout and fork policy
 
 - `src/fork/` holds everything the fork added under `src/`. New code goes there, in new files.

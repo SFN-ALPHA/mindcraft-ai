@@ -44,6 +44,15 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 
 Milestones 5 and 7 to 10 each get their own plan document when we reach them.
 
+### How features are built
+
+Stated by the owner on 2027-01-01: the aim is agentic capability. The bot solves problems with the tools and knowledge it has, so the fork builds tools for the world, not hard-coded skills, unless an outcome needs special coding. The rule is in [CLAUDE.md](../CLAUDE.md), "What to build: tools, not scripts". What it means for the milestones:
+
+- **Storage:** the model gets ways to look (find the chests, read a chest, the stock record) and small ways to act (put in this chest, take from that one, label it), and the knowledge (labels, targets, what belongs where). Code offers a plan for a big store or fetch run as text; the model or the owner can change it, and one command carries a plan out because forty turns would take a quarter of an hour.
+- **Templates:** code measures and sorts (what is built, what is in doubt, what stands on a site); the model asks and decides with the owner. The builder is a coded skill, because turning blocks the right way in survival needs it.
+- **Patrols:** code makes and walks the route and reports what it sees; what to do about a sighting is the model's decision within what the owner allowed, not a table in code.
+- **Generated code** (`!newAction`) is the most general tool: the model writes a short program from the skills. It runs in a sandbox and under the block guard, and is switched off in the deployed settings until the owner decides.
+
 ### Proposed additions
 
 The milestones above are about what the bot can do. These are about how it works with its owner: carrying work across interruptions, learning without being told, and speaking up. Proposed, in the order they would be built after the first production run and Milestone 1; none is planned in detail, and the owner sets the order.
