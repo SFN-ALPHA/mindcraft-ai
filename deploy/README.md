@@ -58,12 +58,12 @@ Then, in the container, edit the config with `sudoedit` or `sudo nano`:
 
 - `/etc/viaproxy/viaproxy.yml`: set `backend.address` (`MC_HOST:MC_PORT`) to the server. Leave `bind-address` alone.
 - `/etc/mindcraft/keys.json`: `{"EMBEDDING_API_KEY": "..."}` if the embedding endpoint needs a key. Readable by the bot's user only; never commit a real one.
-- `/etc/mindcraft/jarvis.json`: set `MODEL_HOST`, as an IP address. The `name` must be the account's Java name, exactly.
-- `/etc/mindcraft/jarvis.env`: the settings. Keep `minecraft_version` at `26.1`.
+- `/etc/mindcraft/jarvis.json`: set `MODEL_HOST`, as an IP address. Set `name` from `BOT_ACCOUNT_NAME` to the bot account's Java name, exactly. Set `EMBED_HOST` in `memory_embedding` to the embedding server, or remove the entry to recall by words and places only.
+- `/etc/mindcraft/jarvis.env`: the settings. Keep `minecraft_version` at `26.1`, and set `world` to a short name for the world (a new name starts its own places and events).
 - `/etc/mindcraft/keys.json`: `{}` is enough for the local model.
 
 `jarvis.service` does not start when `jarvis.env` is not valid JSON, or when `host`, `port`, `load_memory`,
-`minecraft_version` or `only_chat_with` is wrong. The app would otherwise run on its defaults and write over
+`world`, `minecraft_version` or `only_chat_with` is wrong. The app would otherwise run on its defaults and write over
 the bot's memory. `journalctl -u jarvis` names the fault.
 
 Then sign in (below), whitelist the account, load the egress rules (below), and deploy from the workstation:

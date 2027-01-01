@@ -17,14 +17,15 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Persona | `profiles/jarvis.json`, approved by the owner |
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
 | Structure templates | Capture, list, describe, compare and delete. Merged, with unit and in-world tests |
-| Memory store | `src/agent/memory/`: built, reviewed twice, merged. **The bot does not use it yet** |
+| Memory store | `src/agent/memory/`: built, reviewed twice, merged |
+| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. **Not yet deployed or tried with the real model** |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
-| Tests | Unit: 263 tests, 261 pass, 2 skipped. In-world: 69 of 69, both directly on Paper 26.1.2 and through the bridge on Paper 26.4 |
+| Tests | Unit: 301 tests, 299 pass, 2 skipped. In-world: 70 of 70, both directly on Paper 26.1.2 and through the bridge on Paper 26.4 |
 
 ## Next
 
-1. **Wire the memory store into the bot** (roadmap step 2c): archive conversation turns, save `memory.json` atomically, recall into the prompt each turn, and the `!remember`, `!recall`, `!forget` and `!pin` commands. In progress on 2026-12-31: a coder is working on it in a worktree; its diff still needs review, the gates and a merge. The bot must be given a world name from its first run; see "More than one world" in [design/memory.md](design/memory.md).
-2. **Deploy with memory:** add `world` and `memory_embedding` to the container's config, deploy, and rehearse remembering and recalling with the real model.
+1. **Deploy with memory and rehearse it with the real model.** In the container: set `world` in the settings, and rebuild the profile from `profiles/jarvis.json` with its placeholders filled in (it must have `$RECALL` in `conversing_context` and the `memory_embedding` entry). Re-run `install.sh` so the new settings check is in place. Then ask Jarvis to remember and recall things, and check the log says memory is on.
+2. **Tidy the package**, if the owner agrees: package identity, one folder for the fork's code, removing unused upstream files, an architecture page, a project CLAUDE.md, one check command.
 3. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests.
 
 ## Waiting on the owner

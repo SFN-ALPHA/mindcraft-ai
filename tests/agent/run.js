@@ -15,6 +15,7 @@ import { tests as skill_tests } from './skills.tests.js';
 import { tests as sandbox_tests } from './sandbox.tests.js';
 import { tests as agent_tests } from './agent.tests.js';
 import { tests as template_tests } from './templates.tests.js'; // fork: structure templates
+import { tests as memory_tests } from './memory.tests.js'; // fork: long-term memory
 
 const argv = yargs(hideBin(process.argv))
     .version(false) // fork: yargs keeps --version for the program's own, which would hide the option below
@@ -36,7 +37,7 @@ const HOME = [2, 0, 2];
 const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
     (!argv.filter || test.name.toLowerCase().includes(argv.filter.toLowerCase())));
-const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests], 'skills'); // fork: template_tests
+const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests], 'skills'); // fork: template_tests, memory_tests
 const selected_agent_tests = select(agent_tests, 'agent');
 const failures = [];
 let passed = 0;

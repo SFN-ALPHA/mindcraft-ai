@@ -4,5 +4,6 @@
         "api": "lmstudio",
         "url": "http://MODEL_HOST:8080/v1",
         "model": "qwen4-35b-a3b"
-    }
+    },
+    "memory_embedding": { "url": "http://EMBED_HOST:8080", "model": "bge-m3:latest" }
 }

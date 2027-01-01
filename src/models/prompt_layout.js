@@ -1,7 +1,7 @@
 // A profile's conversing_context is the part of the prompt that changes every turn. It is sent after the
 // conversation, so the system prompt stays identical and the server does not evaluate it again.
 
-const PER_TURN = ['$STATS', '$INVENTORY', '$ACTION', '$EXAMPLES', '$SELF_PROMPT'];
+const PER_TURN = ['$STATS', '$INVENTORY', '$ACTION', '$EXAMPLES', '$SELF_PROMPT', '$RECALL'];
 
 export function warnPerTurnPlaceholders(profile, warn = console.warn) {
     if (!profile.conversing_context) return;

@@ -1,5 +1,6 @@
 // The commands this fork adds to upstream's, gathered here so that index.js needs only one hook.
 
 import { templateCommands } from './templates.js';
+import { memoryCommands } from './memory.js';
 
-export const forkCommands = [...templateCommands];
+export const forkCommands = [...templateCommands, ...memoryCommands];

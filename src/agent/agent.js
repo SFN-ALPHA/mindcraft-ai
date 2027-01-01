@@ -14,6 +14,7 @@ import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
 import { speak } from './speak.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
+import { AgentMemory } from './memory/service.js'; // fork: long-term memory
 
 export class Agent {
     /**
@@ -55,6 +56,7 @@ export class Agent {
             return;
         }
         
+        this.memory = await AgentMemory.start(this); // fork: long-term memory
         this.history = new History(this);
         this.coder = new Coder(this);
         this.self_prompter = new SelfPrompter(this);
@@ -286,6 +288,12 @@ export class Agent {
             await this.history.add('system', behavior_log);
         }
 
+        // fork: memory commands the model runs while answering are attributed to who it answers
+        const speaker = self_prompt ? this.name : source;
+        this.current_speaker = speaker;
+        const notice = this.memory?.takeNotice(); // fork: a recovery or a failed backup, told once
+        if (notice) await this.history.add('system', notice);
+
         // Handle other user messages
         await this.history.add(source, message);
         this.history.save();
@@ -334,6 +342,7 @@ export class Agent {
 
                 this.routeResponse(source, pre_message, command);
 
+                this.current_speaker = speaker; // fork: another message may have come while the model was writing
                 let execute_res = await executeCommand(this, command);
                 const command_name = command.commandName;
 
@@ -378,6 +387,7 @@ export class Agent {
             // the model only sees this one of the commands a player gives, since it writes the code from it
             await this.history.add(source, message ?? command.params.prompt);
         }
+        this.current_speaker = source; // fork: whose memory command this is
         const result = await executeCommand(this, command);
         if (result)
             this.routeResponse(source, result);
@@ -705,6 +715,7 @@ export class Agent {
         this.history.add('system', msg);
         this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
         this.history.save();
+        this.memory?.close(); // fork
         process.exit(code);
     }
 }

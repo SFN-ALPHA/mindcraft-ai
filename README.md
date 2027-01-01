@@ -42,7 +42,7 @@ The fork adds a memory store in a single SQLite file, using Node's built-in `nod
 - **More than one world:** places, events and jobs belong to the world they happened in; preferences and facts about people apply everywhere. The store enforces this, so coordinates from one world are never offered in another.
 - **Hard to lose:** nothing is deleted on the model's say-so; forgotten and corrected memories are kept. Backups are checked before they count, a damaged file is repaired on a copy or restored from backup, and a crash halfway through a repair is finished at the next start.
 
-*Status: the store is built, reviewed and tested, but the bot does not use it yet.* Wiring it into the conversation, with `!remember`, `!recall`, `!forget` and `!pin`, is the next step. See [docs/design/memory.md](docs/design/memory.md).
+The bot archives every conversation turn, saves and looks things up with `!remember`, `!recall`, `!forget` and `!pin`, and gets its pinned memories and the ones that bear on the conversation put into its prompt each turn. *Works in tests; not yet tried at length with a real model.* See [docs/design/memory.md](docs/design/memory.md).
 
 ### It has a character
 
@@ -82,8 +82,8 @@ None of them needs a language model or an API key.
 
 | What | Count | Run with |
 | --- | --- | --- |
-| Unit tests | 248 | `npm test` |
-| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 69 scenarios | `npm run test:agent` |
+| Unit tests | 301 | `npm test` |
+| In-world tests, on Paper 26.1.2 directly and on Paper 26.4 through ViaProxy | 70 scenarios | `npm run test:agent` |
 
 The in-world tests need operator rights and build in the world. Run them only against a throwaway server, never a world you care about. `tools/remote-test.sh` runs either suite on a separate test machine; see the comments at its top.
 

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Prompter } from '../../src/models/prompter.js';
+import settings, { setSettings } from '../../src/agent/settings.js';
 import { describeSent, warnPerTurnPlaceholders, withContext } from '../../src/models/prompt_layout.js';
 import { strictFormat } from '../../src/utils/text.js';
 
@@ -103,10 +104,39 @@ test('the Jarvis profile keeps its system prompt the same from turn to turn', ()
     assert.deepEqual(used.filter(placeholder => !known.has(placeholder)), []);
     for (const placeholder of ['$COMMAND_DOCS', '$MEMORY'])
         assert.ok(profile.conversing.includes(placeholder), placeholder);
-    for (const placeholder of ['$SELF_PROMPT', '$EXAMPLES', '$STATS', '$INVENTORY'])
+    for (const placeholder of ['$SELF_PROMPT', '$EXAMPLES', '$RECALL', '$STATS', '$INVENTORY'])
         assert.ok(profile.conversing_context.includes(placeholder), placeholder);
 
     for (const paragraph of [/^You are Jarvis, the AI butler/, /\n\nManner: composed/, /\nIn your manner: "Right away, sir\."/, /\n\nConduct: You serve/])
         assert.match(profile.conversing, paragraph);
+    assert.equal(profile.name, 'BOT_ACCOUNT_NAME'); // filled in at deploy
+    assert.ok(profile.conversing.includes('$OWNER'));
     assert.equal(profile.model.params.reasoning_effort, 'low');
+});
+
+test('$RECALL changes every turn, so it is warned about in conversing', () => {
+    const warnings = [];
+    warnPerTurnPlaceholders({ name: 'a', conversing: 'x $RECALL', conversing_context: 'y' }, message => warnings.push(message));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /\$RECALL/);
+});
+
+test('$OWNER is the first player listened to, or a description without one, and may stay in conversing', async t => {
+    const before = { ...settings };
+    t.after(() => setSettings(before));
+    const fill = () => Prompter.prototype.replaceStrings.call({ agent: { name: 'Bot' } }, 'For $OWNER.', []);
+    setSettings({ only_chat_with: ['Steve', 'Alex'] });
+    assert.equal(await fill(), 'For Steve.');
+    setSettings({ only_chat_with: [] });
+    assert.equal(await fill(), 'For the player you answer to.');
+
+    const warnings = [];
+    warnPerTurnPlaceholders({ name: 'a', conversing: '$OWNER', conversing_context: 'y' }, message => warnings.push(message));
+    assert.deepEqual(warnings, []);
+});
+
+test('$RECALL is filled from long-term memory as it is written, and with nothing without one', async () => {
+    const fill = agent => Prompter.prototype.replaceStrings.call({ agent }, '[$RECALL]', []);
+    assert.equal(await fill({ name: 'Bot', memory: { recallFor: () => Promise.resolve('costs $5 $& $STATS') } }), '[costs $5 $& $STATS]');
+    assert.equal(await fill({ name: 'Bot' }), '[]');
 });

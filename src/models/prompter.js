@@ -122,6 +122,10 @@ export class Prompter {
 
     async replaceStrings(prompt, messages, examples=null, to_summarize=[]) {
         prompt = prompt.replaceAll('$NAME', this.agent.name);
+        // fork: who the bot works for, the same for the whole run. A function, so that no name is read as a pattern
+        const owners = settings.only_chat_with;
+        const owner = Array.isArray(owners) && owners.length > 0 ? owners[0] : 'the player you answer to';
+        prompt = prompt.replaceAll('$OWNER', () => owner);
 
         if (prompt.includes('$STATS')) {
             let stats = await getCommand('!stats').perform(this.agent) + '\n';
@@ -168,6 +172,11 @@ export class Prompter {
             // if active or paused, show the current goal
             let self_prompt = !this.agent.self_prompter.isStopped() ? `YOUR CURRENT ASSIGNED GOAL: "${this.agent.self_prompter.prompt}"\n` : '';
             prompt = prompt.replaceAll('$SELF_PROMPT', self_prompt);
+        }
+        // fork: long-term memory. Last, so that nothing in a saved note is taken for a placeholder
+        if (prompt.includes('$RECALL')) {
+            const recall = await this.agent.memory?.recallFor(messages) ?? '';
+            prompt = prompt.replaceAll('$RECALL', () => recall);
         }
 
         // check if there are any remaining placeholders with syntax $<word>

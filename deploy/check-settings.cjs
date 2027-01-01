@@ -15,6 +15,9 @@ function problems(text) {
     if (settings.host !== '127.0.0.1') found.push('host must be "127.0.0.1"');
     if (settings.port !== port) found.push(`port must be ${port}`);
     if (settings.load_memory !== true) found.push('load_memory must be true');
+    if (typeof settings.world !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(settings.world)) {
+        found.push('world must name the world: up to 48 of a-z, 0-9, _ and -, starting with a letter or digit');
+    }
     const version = settings.minecraft_version;
     if (typeof version !== 'string' || !version || version === 'auto') found.push('minecraft_version must name a version, not "auto"');
     const players = settings.only_chat_with;

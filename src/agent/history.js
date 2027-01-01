@@ -1,6 +1,24 @@
-import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, existsSync, openSync, fsyncSync, closeSync, renameSync, rmSync } from 'fs'; // fork: atomic save
 import settings from './settings.js';
 
+
+// fork: written beside the file and moved over it, so that a crash during a save leaves the old one whole
+function replaceFile(file, text) {
+    const temporary = `${file}.tmp`;
+    try {
+        const fd = openSync(temporary, 'w');
+        try {
+            writeFileSync(fd, text, 'utf8');
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        renameSync(temporary, file);
+    } catch (error) {
+        rmSync(temporary, { force: true });
+        throw error;
+    }
+}
 
 export class History {
     constructor(agent) {
@@ -71,6 +89,7 @@ export class History {
     }
 
     async add(name, content) {
+        const said = content; // fork: the archive keeps the speaker apart from the words
         let role = 'assistant';
         if (name === 'system') {
             role = 'system';
@@ -80,6 +99,7 @@ export class History {
             content = `${name}: ${content}`;
         }
         this.turns.push({role, content, time: Date.now()});
+        this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
         // one compaction at a time: not every caller waits for add, and two at once summarized from the same old
         // memory, so the later one to finish threw the other's away
@@ -107,7 +127,7 @@ export class History {
                 // the timers that are running, with the time each was set at, so that a restart can start them again
                 timers: (this.agent.timers ?? []).map(({ seconds, message, at }) => ({ seconds, message, at }))
             };
-            writeFileSync(this.memory_fp, JSON.stringify(data, null, 2));
+            replaceFile(this.memory_fp, JSON.stringify(data, null, 2)); // fork
             console.log('Saved memory to:', this.memory_fp);
         } catch (error) {
             console.error('Failed to save history:', error);

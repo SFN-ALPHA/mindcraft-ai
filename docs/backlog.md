@@ -18,6 +18,16 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - It accepts WebSocket connections from any web page origin. Add an origin check.
 - It has no stop button for an agent that is waiting to retry.
 
+## Memory in the bot
+
+- `!forget` hides a memory but not the conversation in which it was said; `!recall` can still show that under past conversations. Decide whether forgetting should also hide the turns.
+- Anyone listed in `only_chat_with` counts as the owner for a memory's source, and `$OWNER` is the first entry. Revisit when guest grants arrive in Milestone 1: a guest must not write owner-grade memories.
+- Agents created from the web page have `world` and `long_term_memory` stripped by `settings_spec.json`, so their memory is off. Agents started by `main.js` are not affected.
+- No test covers the recovery notice or the `current_speaker` paths in `agent.js`, or the `world` check in `deploy/check-settings.cjs`.
+- Upstream's example selection and skill-doc selection still use word overlap; they could use the memory embedder.
+- `!recall` shows where the bot stood when a memory was saved, which is not always where the thing is.
+- The in-world tests leave `bots/test_agent/memory.db` in the test machine's checkout copy.
+
 ## Memory store
 
 - `open` checks the live file with `quick_check`. A lost write that leaves the row count unchanged passes it; the daily backup's full check is the backstop, so a failed backup must be reported loudly by the calling code.
@@ -28,6 +38,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 ## Deploy and tools
 
 - Releases that failed and were never rolled back are not pruned.
+- The container's profile (`/etc/mindcraft/jarvis.json`) is a hand-made copy of `profiles/jarvis.json` with the placeholders filled in, so it drifts when the repo's profile changes. The deploy should render it from the repo profile plus a small private file of values.
 - `tools/remote-test.sh` runs the bot as the admin user, so do not test code generation that way.
 - The CI workflow has never run.
 

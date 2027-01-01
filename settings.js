@@ -27,6 +27,8 @@ const settings = {
     ],
 
     "load_memory": false, // load memory from previous session
+    "world": "default", // fork: which world's memories this run uses; places and events are kept per world
+    "long_term_memory": true, // fork: keep memories and conversations in bots/<name>/memory.db
     "init_message": "Respond with hello world and your name", // sends to all on spawn
     "only_chat_with": [], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
