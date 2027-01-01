@@ -39,7 +39,7 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 | 6 | Examples and bounded autonomy | Plan Milestone 4, with the persona prompt and examples tuned for the local model | Not started |
 | 7 | Chest room organizing | `!sortStorage`: move misplaced items to their chest and merge partial stacks | Not planned in detail |
 | 8 | Mining zones | A `mine` zone kind and `!mineZone`, which never leaves its box | Not planned in detail |
-| 9 | Exploring and mapping | `!explore` and points of interest saved as places; map drawing depends on the server type | Not planned in detail |
+| 9 | Exploring, patrolling and mapping | Patrol or search an area in a pattern worked out by code (perimeter, lanes, spiral, waypoints, random, frontier), to explore, guard or find something; what is found is saved as places and memories; map drawing depends on the server type | Designed in [design/patrol.md](design/patrol.md). Not started |
 | 10 | Travel and the Nether | `!goToPlace`: go to a remembered place, through a remembered portal when it is in another dimension. See [design/travel.md](design/travel.md). Needs places from Milestones 1 and 2 | Not planned in detail |
 
 Milestones 5 and 7 to 10 each get their own plan document when we reach them.

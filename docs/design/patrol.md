@@ -1,0 +1,45 @@
+# Patrols and search patterns
+
+The owner asked on 2027-01-01 for the bot to patrol an area in different search patterns, to explore it or to guard it. Not built. This is the design to plan Milestone 9 from.
+
+**One idea covers both uses: a route worked out by code over an area, walked as a job, with a rule for what to do about what it finds.** The model picks the area, the pattern and the purpose from what the owner says; code makes the route, walks it and reports. The model never steers step by step.
+
+## Where
+
+- A zone from the base book ("patrol the farm"), a radius around a place or a player ("search 60 blocks around here"), or a box.
+- Code turns the area into cells the bot can stand in. Unreachable cells are noted, not retried for ever. Protected zones are walked through but never dug; a guest's errand cannot start a patrol.
+
+## Patterns
+
+| Pattern | What it does | Good for |
+| --- | --- | --- |
+| Perimeter | Walks the edge, inside or outside, one way or back and forth | Guarding a base or a field |
+| Lawnmower | Parallel lanes across the area, spaced by how far the bot sees | Searching every part of an area once |
+| Spiral | Outward from a point, or inward to it | Looking for something near a known spot |
+| Waypoints | Named places in an order, or the shortest round through them | Checking the farm, the storage room and the gate |
+| Random | Random reachable points, weighted to where it has been least | A guard an observer cannot time |
+| Frontier | Goes to the nearest edge of what it has not yet seen | Exploring new ground and caves |
+
+The lane spacing, the height it keeps to (surface, or a cave level), day or night, and whether it lights the way come from the purpose, with sensible defaults.
+
+## Purposes
+
+- **Explore.** Records what it sees as it goes: biomes, structures (a village, a portal, a spawner), ore at the surface, water, caves, chests. Each becomes a place in the base book or a memory with a position, and at the end it gives a short account: what was found and where, what could not be reached, what is worth a second look. Frontier and lawnmower suit it.
+- **Guard.** Walks a perimeter or random rounds and watches for what the owner named: hostile mobs, a player who is not an owner or a guest, a broken block in a zone that has a snapshot, crops ready, an animal out of its pen. What it does about each is set beforehand and is the owner's choice: only report, fight what attacks, or drive off hostiles inside the zone. It never attacks a player.
+- **Search.** Looks for one thing (a block, a mob, a lost item, a player) and stops at the first find or lists all.
+
+## Working with the owner
+
+- **A plan first.** "A perimeter of the farm is 96 blocks, about two minutes a round. I will fight what attacks me and report anything else. Shall I keep at it until told, or for a set time?"
+- **It is a job.** It records where it has got to, so eating, sleeping, a fight, a request from the owner or a restart interrupts it and it takes it up again (addition B in the roadmap). "Stop" ends it; "what have you found?" answers from the record without ending it.
+- **It looks after itself.** It breaks off when health, food or tools run low or night falls on an exploring job, goes home, says why, and offers to go on.
+- **It reports without flooding.** One line on a find worth telling, a summary at the end or at each round, and the rest kept for when the owner asks.
+- **Standing patrols** ("walk the perimeter every night") are standing orders (addition G): approved, listed and revocable.
+
+## What it needs in code, in order
+
+1. Cells and reachability for an area; the route makers for each pattern, as pure functions with unit tests.
+2. A patrol job that walks a route with the existing travel code, survives interruption and keeps a record.
+3. What was seen: the watchers for explore, guard and search, writing to the base book and to memory.
+4. The commands (`!patrol`, `!explore`, `!searchArea`, with a pattern and a purpose), who may run them, and the plan-first answer.
+5. In-world tests on a built fixture: every cell of a small area is visited by lawnmower; a perimeter round returns to its start; a planted mob and a planted block are found and reported; a patrol resumes after an interruption.
