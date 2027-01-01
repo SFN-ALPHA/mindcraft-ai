@@ -6,7 +6,7 @@ Last updated 2027-01-01.
 
 ## Where things stand
 
-Milestone 0 (foundations) is done except for the bot account's sign-in. Milestone 1 (base book, protection, access) is built. Milestone 2 (memory) is partly built.
+**The bot went live on the owner's server on 2027-01-01**: signed in, heard, obeyed and answered there. Milestone 0 (foundations) is done. Milestone 1 (base book, protection, access) is built. Milestone 2 (memory) is partly built.
 
 | Area | State |
 | --- | --- |
@@ -29,7 +29,7 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 ## Next
 
 1. **The rest of the rehearsal's observations** in [backlog.md](backlog.md): long replies are cut inside a word, text that looks like a command and is not one is whispered as it is, and the noise in the journal at every start.
-2. **Go live**, once the bot's account is signed in: see "State of the container". At the first join, check that the owner's chat and whispers are heard: names are taken from the chat line and must match exactly, so a server that adds a rank or team prefix to names would have the owner ignored.
+2. **Iron doors**: the bot opens wooden doors, gates and trapdoors on its way and shuts them; a door worked by a button, lever or plate it cannot pass yet. Asked for by the owner on the first day.
 3. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
 
 ## Known problems
@@ -37,13 +37,12 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 - **The owner's order to let a player in was refused when it arrived while the bot was still answering something else** ("did not name Alex in what they just said"). Found on 2027-01-01 in the rehearsal with the real model; the in-world tests use a scripted model that answers at once and never produced this timing. Fixed: a change of who is heard now goes by the owner's own words, whichever turn carries them out, for two minutes; a revoke is final for everything said before it; an order is used up by the first grant it leads to. Reviewed twice, and confirmed with the real model on 2027-01-01: an order sent while the bot was answering another question was carried out, and so was one followed by a second line before its answer. See [design/access.md](design/access.md).
 - **Rehearsed with the real model on 2027-01-01**, in the container against the local test server, with two test players talking in chat: the owner was heard, the bot protected an area when asked in plain words and then refused to dig inside it, let a guest in, answered the guest, refused the guest's requests to remove the zone and to change its memory, revoked the guest and was then silent to them. A reply takes 10 to 25 seconds. One flaw in the persona prompt made it end most replies with the stop command; that is fixed. Smaller observations are in [backlog.md](backlog.md).
 - **Rehearsed again the same day for how the bot answers.** It used to answer before its command had answered and then answer again, and once said a zone was removed without running any command, because the earlier conversation said so. After the persona revisions it says "Right away, sir.", runs the command and reports what came of it, and it removed the zone when asked. A scripted model cannot show any of this: only a rehearsal with the real model does.
+- **First day on the real server, 2027-01-01.** Two things no test had shown: nobody heard the bot's whispers, because the server wanted the whisper command signed and the bridge signs only chat (fixed by the server setting above); and a bare greeting got no answer, because the prompt let the bot stay silent when it had nothing to do (fixed: the owner is always answered). Still to check: the bot named a Nether biome while standing in the overworld, so biome names may be mistranslated behind the bridge.
 - **Access control: the four blocking findings of the third review are fixed**, and the third round of fixes is merged. What remains open is in [design/access.md](design/access.md), under "Accepted trade-offs, and what is not covered".
 - The placements that were sometimes refused had two causes in the movement throttle, both fixed: the answer to a teleport could be dropped, and a click could overtake a movement packet that was being held. The second also happened without the bridge.
 
 ## Waiting on the owner
 
-- The one-time Microsoft sign-in for the bot's account in ViaProxy. The steps are in [deploy/README.md](../deploy/README.md). After it: point ViaProxy at the real server, deploy, and check that chat is signed.
-- The name to give the real world in the bot's settings (see "State of the container").
 - Confirm the multi-world proposal in [design/memory.md](design/memory.md).
 - Guest limits as built, each one line in the policy table to change: a guest can ask for chores, moving, crafting and items the bot carries; cannot take from chests or furnaces, trade, build or dig, gather anything but natural blocks, use long-term memory, or change zones, rules, places, memory or access. Guests hear only the answers to them while their grant lasts.
 - Milestone order. Proposed as in the roadmap's table.
@@ -51,14 +50,14 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 
 ## State of the container
 
-Left from the rehearsals; all of it changes at the first production deploy:
+Live since 2027-01-01:
 
-- The bot's service is stopped. ViaProxy's config points at the local test server with no account sign-in.
-- The settings say `"world": "rehearsal"`. Set the real world's name before going live; it can never be changed afterwards without moving that world's memories.
-- The unit that builds the profile at each start is installed and has run under systemd. The install's own file holds only the account name and the two host addresses; the old full hand copy is kept beside it as a backup.
-- The memories, backups and conversation history of the first rehearsal were moved out of the bot's folder into a `rehearsal-…` folder beside it. The later rehearsals left two memories, a base book and a history for the world `rehearsal` in the bot's folder again: move them out the same way before going live, so production starts with an empty memory.
-- The two test servers run as services, bound to localhost. The in-world tests need operator rights and build in the world, so they run only against these, never against a real server.
-- Talking to the running bot for a test: `node tests/talk.js <bot name> "<text>" --from <owner name> --quiet 30`. A shorter quiet window returns before the model answers.
+- The bot's service and ViaProxy run against the owner's server, with the bot's Microsoft account signed in to ViaProxy. The world's name in the settings is fixed now: it cannot be changed without moving that world's memories.
+- The server runs with `enforce-secure-profile=false` and ViaProxy with `chat-signing: false`, or nobody hears the bot's whispers: see "Chat signing" in [deploy/README.md](../deploy/README.md).
+- The rehearsal versions of the three changed config files (firewall, ViaProxy, settings) are kept beside them in the container, and the rehearsals' memories in `rehearsal-…` folders beside the bot's folder. The private notes list them.
+- **A rehearsal with the real model now needs those three files switched back, which takes the bot off the owner's server.** Arrange it with the owner, or set up a second bot service for rehearsals (in the backlog).
+- The two test servers run as services, bound to localhost, with their own ViaProxy. The in-world tests need operator rights and build in the world, so they run only against these, never against a real server.
+- Talking to the running bot for a test: `node tests/talk.js <bot name> "<text>" --from <owner name> --quiet 30`. On the live bot this speaks as the owner in the owner's world.
 
 ## Branches
 

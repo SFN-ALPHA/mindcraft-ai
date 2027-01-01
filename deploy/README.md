@@ -172,7 +172,15 @@ The server has its whitelist on. An operator must add the bot's account:
 whitelist add BOT_ACCOUNT_NAME
 ```
 
-The server also requires signed chat. ViaProxy signs it (`chat-signing: true`).
+## Chat signing
+
+The bot answers by whisper, and a whisper is a command (`/tell`). A server with `enforce-secure-profile=true` wants the
+message in that command signed. ViaProxy signs ordinary chat but not commands, so on such a server the bot hears and
+obeys and nobody hears it: the server answers each whisper with "The command had unexpected or missing command argument
+signatures". A test server in offline mode never checks signatures, so this shows only on the real one.
+
+So the server runs with `enforce-secure-profile=false`, and `viaproxy.yml` has `chat-signing: false`. With signing on
+in ViaProxy and off on the server, whispers are still refused.
 
 ## Deploy
 

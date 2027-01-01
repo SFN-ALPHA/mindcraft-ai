@@ -22,8 +22,9 @@ proxy:
   minecraft-account-index: 0
   bungeecord-player-info-passthrough: false
   allow-legacy-client-passthrough: false
-  # The server has enforce-secure-profile=true, so chat must be signed.
-  chat-signing: true
+  # Off, and the server runs with enforce-secure-profile=false: ViaProxy signs chat but not the whisper command,
+  # which the bot answers with. See "Chat signing" in deploy/README.md.
+  chat-signing: false
   rewrite-handshake-packet: true
   rewrite-transfer-packets: true
   fake-accept-resource-packs: false

@@ -17,6 +17,11 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - `Access.said` takes what a guest's turn adds for the page operator's words if the page ran a command under that guest's name meanwhile, which lifts the guest's hold early. Pass the turn to `said`, as `mark` gets it.
 - A typed `!lookAt` from a guest with no earlier exchanges sends the vision model the image alone. And `strictFormat` turns an image that follows a user or system entry into `[object Object]` (upstream; vision is off in the deployed settings).
 - When a prompt is too long, `lmstudio.js` drops the first turn and retries; on a guest's turn that can be their question.
+- Behind the bridge the bot names the wrong biome: "soul sand valley" and "lukewarm ocean" on dry land in the overworld on the real server, and "savanna" in the flat test world. The biome ids are probably read from the 26.1 table and not from the list the server sends. The biome is in every prompt, so this misleads the model.
+- Vision is off in the deployed settings, and `!lookAt` then only answers "Vision is disabled". Turning it on needs a renderer that knows the game version (prismarine-viewer's textures stop at 1.21.4) and a model served with image input (the bot's is not). Until then, hide `!lookAt` with `blocked_actions` so the model reads the surroundings with `!nearbyBlocks` and `!entities` at once.
+- A second bot service for rehearsals with the real model, on the test servers, so that a rehearsal does not take the live bot off the owner's server. It needs its own name, folder and MindServer port, and the model serves one request at a time.
+- ViaProxy could sign the whisper command with a plugin (it has the account's chat session and signs chat already). Then the server could enforce signed chat again. Only the real server can test it.
+- The bot made up a detail on its first day ("just south of the base", with no base recorded). The prompt could say that an empty base book means no base is known yet.
 - `!describeTemplate` with a `layer` prints the map whatever its width. Cap it, so a wide layer cannot flood a small model's context.
 - Sign text is captured into templates but has not been read from a real sign in an in-world test. It is not shown to the model, and should stay out of prompts unless treated as untrusted text.
 
