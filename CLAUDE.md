@@ -1,0 +1,49 @@
+# Jarvis: a personal fork of Mindcraft
+
+One Minecraft helper bot for one owner, on a local model, deployed in a Linux container without Docker. The fork is permanent: it may deviate from upstream wherever that makes the bot more reliable or more useful.
+
+## Start and end of a session
+
+- Start from [docs/status.md](docs/status.md): what works, what is next, what is waiting on the owner.
+- End by updating it. Small known issues go in [docs/backlog.md](docs/backlog.md); the plan is [docs/roadmap.md](docs/roadmap.md); how the program is put together is [docs/architecture.md](docs/architecture.md).
+
+## Layout and fork policy
+
+- `src/jarvis/` holds everything the fork added under `src/`. New code goes there, in new files.
+- The rest of `src/` is upstream's. Change an upstream file only with a small hook marked `// fork: why`, and keep the logic in `src/jarvis/`.
+- Every upstream file the fork changed or deleted is listed with a reason in `fork/deviations.json`. A unit test fails on an unlisted change or a stale entry.
+- Bot commands answer with a sentence whatever goes wrong; they never throw to the caller.
+- Who the bot listens to, and what a guest may do, is enforced in code, never only in the prompt.
+- Two processes must never open one memory database file.
+
+## Checks
+
+The workstation has no `node_modules`. Tests run in the container through `tools/remote-test.sh`, which reads the container's address from `~/.config/jarvis/host.env`.
+
+| Command | What it runs |
+| --- | --- |
+| `tools/check.sh` | Unit tests, lint of the fork's files, shellcheck. Run it before every commit |
+| `tools/check.sh --in-world` | The same, then the in-world tests directly and through the version bridge. Run it before every merge that touches code |
+| `tools/remote-test.sh run node --test tests/unit/NAME.test.js` | One test file, while working |
+| `tools/remote-test.sh agent --filter "text"` | The in-world tests whose name contains the text |
+
+- Only one in-world run at a time: they share a bot name, a platform and a port. A coder that works in parallel with others leaves the in-world runs to the main session.
+- The in-world tests need operator rights and build in the world. Run them only against the local test servers, never against a real server.
+
+## The repository is public
+
+- Never put these in a tracked file or a commit message: LAN addresses, host names, server names, container or VM numbers, real names, other players' names, keys or tokens.
+- They live in the git-ignored `private/` folder and in `~/.config/jarvis/`. Profiles and examples use placeholders (`BOT_ACCOUNT_NAME`, `MODEL_HOST`, `EMBED_HOST`, `$OWNER`). Test data uses the player name `Steve`.
+- Before a push, scan the unpushed commits and their messages for such details.
+- `develop` is the working branch and the only branch that is pushed.
+
+## Deploying
+
+- `deploy/deploy.sh develop` builds a release in the container and switches to it; [deploy/README.md](deploy/README.md) has the whole procedure and the rollback.
+- The container's config files (`/etc/mindcraft/`, `/etc/viaproxy/`) are never overwritten by a deploy. The deployed profile is a hand copy of `profiles/jarvis.json` with the placeholders filled in: rebuild it when the repo's profile changes.
+- The MindServer web page has no login. Reach it through an SSH tunnel only, and close the tunnel afterwards.
+
+## Writing
+
+- Plain words, conclusions first, in documents and in what the bot reads. Comments say why, not what.
+- Match the style of the file being edited: four spaces, single quotes in the fork's files.

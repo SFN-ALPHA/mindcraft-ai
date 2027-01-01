@@ -189,7 +189,7 @@ The MindServer writes `bots/firehose.jsonl` and saved sessions under `sessions/`
 | In-world | `tests/agent/` | A Minecraft test world with cheats; uses the scripted model in `src/models/mock.js` | `npm run test:agent` |
 | Challenges | `tests/challenges/` | A Paper server with RCON | `npm run challenge` |
 
-Details are in [tests/README.md](../tests/README.md). The in-world tests build in the world, so never point them at a real server. CI (`.github/workflows/ci.yml`) runs the unit tests and lints the files the fork added: `tools/fork-files.sh | xargs -r -d '\n' npx eslint`.
+Details are in [tests/README.md](../tests/README.md). The in-world tests build in the world, so never point them at a real server. `npm run check` runs the unit tests and lints the files the fork added; CI (`.github/workflows/ci.yml`) runs it. On a workstation without the dependencies, `tools/check.sh` runs the same checks in the test container and adds shellcheck.
 
 **Fork deviations.** Changing, deleting or renaming a file that exists upstream requires an entry with a reason in `fork/deviations.json`, so that an upstream merge knows where to expect conflicts. `tests/unit/fork_deviations.test.js` fails on a missing or stale entry. New files need none.
 

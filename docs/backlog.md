@@ -26,6 +26,8 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - `!forget` hides a memory but not the conversation in which it was said; `!recall` can still show that under past conversations. Decide whether forgetting should also hide the turns.
 - Anyone listed in `only_chat_with` counts as the owner for a memory's source, and `$OWNER` is the first entry. Revisit when guest grants arrive in Milestone 1: a guest must not write owner-grade memories.
 - Agents created from the web page have `world` and `long_term_memory` stripped by `settings_spec.json`, so their memory is off. Agents started by `main.js` are not affected.
+- **Saving a session copies a live memory database as plain files.** `syncDir` in `src/mindcraft/sessions.js` copies the whole bot folder, `memory.db` and its WAL included, while the bot has it open, and loading a session puts that copy back over the current memory and its backups. Leave the database and `backups/` out of sessions, or copy it through the store's backup.
+- With `only_chat_with` empty nobody counts as an owner, so nothing can be pinned. Fine for this deployment, which always sets it.
 - No test covers the recovery notice or the `current_speaker` paths in `agent.js`, or the `world` check in `deploy/check-settings.cjs`.
 - Upstream's example selection and skill-doc selection still use word overlap; they could use the memory embedder.
 - `!recall` shows where the bot stood when a memory was saved, which is not always where the thing is.

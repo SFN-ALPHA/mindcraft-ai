@@ -16,22 +16,28 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 | Prompt layout | `conversing_context` keeps the system prompt identical between turns. A warm turn went from about 20 seconds to about 7. See [design/model-latency.md](design/model-latency.md) |
 | Persona | `profiles/jarvis.json`, approved by the owner |
 | Deploy kit | `deploy/`: install, deploy and rollback scripts, hardened systemd units, egress firewall, ViaProxy guard. Installed in the container and rehearsed against a local test server with the real model |
+| Layout | Everything the fork added under `src/` is in `src/jarvis/`; unused upstream files (Docker, the Python wrapper, example profiles) are removed; the package is `mindcraft-jarvis` 0.1.0; `tools/check.sh` runs every check; [architecture.md](architecture.md) explains how the program is put together |
 | Structure templates | Capture, list, describe, compare and delete. Merged, with unit and in-world tests |
 | Memory store | `src/jarvis/memory/`: built, reviewed twice, merged |
-| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, he saved both, and after a change of subject answered a question about one from memory |
+| Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, he saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
 | Tests | Unit: 301 tests, 299 pass, 2 skipped. In-world: 70 of 70, both directly on Paper 26.1.2 and through the bridge on Paper 26.4 |
 
 ## Next
 
-1. **Tidy the package**, if the owner agrees: package identity, one folder for the fork's code, removing unused upstream files, an architecture page, a project CLAUDE.md, one check command.
-2. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests.
+1. **Block placements refused through the bridge** (see "Known problems"): find the cause before going live.
+2. **Milestone 1**: the base book, protected zones, and owner-only listening with temporary guests. It takes more than one coder, so the breakdown goes to the owner first.
 3. **Go live**, once the bot's account is signed in: see "State of the container".
+4. The proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
+
+## Known problems
+
+- **Block placements are sometimes refused through the version bridge.** The in-world test "asks for new code when the code has a syntax error" passes every time directly on Paper 26.1.2 (6 of 6) and fails about four times in ten through ViaProxy on Paper 26.4 when it is the first test after the bot joins (6 of 15); in the full bridge run it usually passes. In each failure the bot, in creative mode, puts a gold block in its hand and places it, and the server answers that the block is still air. The server log shows no warning. Not yet known: whether the item never reaches the server's copy of the hand, or the placement is sent too soon after joining. It matters for building on a 26.4 server.
 
 ## Waiting on the owner
 
 - The one-time Microsoft sign-in for the bot's account in ViaProxy. The steps are in [deploy/README.md](../deploy/README.md). After it: point ViaProxy at the real server, deploy, and check that chat is signed.
-- Whether `develop` may be pushed after each merged and tested job without asking each time, and whether to delete the old local `base` branch (see below).
+- The name to give the real world in the bot's settings (see "State of the container").
 - Confirm the multi-world proposal in [design/memory.md](design/memory.md).
 - Guest limits. Proposed: a guest can ask for chores, items and information, but cannot change zones, rules, places, access or memory, and cannot trigger generated code.
 - Default guest duration. Proposed: 60 minutes, capped at 24 hours.
@@ -51,6 +57,6 @@ Left from the rehearsals; all of it changes at the first production deploy:
 
 ## Branches
 
-- `develop` is the working branch: a clean history on top of upstream `v0.2.0`, safe to publish. It was pushed once, with the owner's approval; later commits are local until he approves the next push.
-- `base` is the earlier local history. Older versions of its documents contain private details, so it must never be pushed. It is kept only until the owner decides to delete it.
+- `develop` is the working branch and the only one pushed: a clean history on top of upstream `v0.2.0`. The owner allows a push after each merged job once the checks pass and the unpushed commits have been scanned for private details.
+- The earlier local history (`base`) was deleted with the owner's agreement; a bundle of it is kept in the ignored `private/` folder and must never be pushed.
 - Private details (addresses, host names, keys) stay out of tracked files. They live in the git-ignored `private/` folder and in `~/.config/jarvis/`.

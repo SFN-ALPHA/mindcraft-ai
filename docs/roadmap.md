@@ -44,6 +44,24 @@ Upstream moves fast: 112 commits in the 60 days before `v0.2.0`, most of them in
 
 Milestones 5 and 7 to 10 each get their own plan document when we reach them.
 
+### Proposed additions
+
+The milestones above are about what the bot can do. These are about how it works with its owner: carrying work across interruptions, learning without being told, and speaking up. Proposed, in the order they would be built after the first production run and Milestone 1; none is planned in detail, and the owner sets the order.
+
+| # | Addition | What it delivers | Needs |
+| --- | --- | --- | --- |
+| A | Behaviour tests with the real model | Scripted conversations run against the real model and scored by code: did it save the memory, answer from it, refuse a guest, stay in character. Run nightly and after every prompt or model change. The in-world tests use a scripted model, so nothing catches the real one getting worse | The model host free at night |
+| B | Jobs that survive interruption | A long task is recorded as a job with its progress, resumes after a restart, a death or another request, and the bot says where it got to. The store's job log exists and nothing calls it yet | Milestone 2's store |
+| C | A report at login | When the owner joins: what was done in the meantime, what went wrong, what needs a decision | B, and the turn archive |
+| D | Memory without being asked | When turns leave the context, the model is asked for the lasting facts in them; code checks and files them below what the owner said. The same for lessons from failures: where it died and why. Designed in [design/memory.md](design/memory.md) as "Extracted" | A, to measure what it saves |
+| E | Plan first on big requests | For a large build the bot answers with a footprint, a list of materials and what storage lacks, and waits for a go-ahead | Milestones 3 and 5 |
+| F | Commands that always parse | The model server restricts the output to the command schema, so a malformed command cannot be written | A check that the model host's proxy passes the option through |
+| G | Standing orders | "Check the farm every morning", "tell me when iron is below a stack". Each is approved by the owner, listed and revocable, and runs inside the bounds of Milestone 6 | B, Milestone 6 |
+| H | Sight | Upstream's vision module sends screenshots to a model, so the bot can look at a build and comment. Depends on a model that accepts images | A check of the available models |
+| I | Reaching the bot from outside the game | Ask how things are from a phone or a browser | A login in front of the MindServer page, which has none |
+
+Left out on purpose: a second worker bot (the model host serves one request at a time) and voice input.
+
 ## Planned changes to upstream files
 
 Changes already made are listed with their reasons in `fork/deviations.json`. Still planned:

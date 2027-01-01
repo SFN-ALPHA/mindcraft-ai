@@ -93,8 +93,9 @@ The in-world tests need operator rights and build in the world. Run them only ag
 
 1. Node 22 (22.5 or newer, for the built-in SQLite; tested on 22.24). Java is needed only for ViaProxy and for test servers.
 2. `npm ci`
-3. Copy `keys.example.json` to `keys.json` if your model needs a key, and pick a profile in `settings.js`.
-4. `node main.js`
+3. In `profiles/jarvis.json`, replace the placeholders: `BOT_ACCOUNT_NAME` with the bot's account name, and `MODEL_HOST` and `EMBED_HOST` with where your model and embedding servers are (remove `memory_embedding` to run without embeddings). Copy `keys.example.json` to `keys.json` if your model needs a key.
+4. In `settings.js`, set the server's `host` and `port`, and put your own Minecraft name in `only_chat_with`.
+5. `node main.js`
 
 To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft_version` to `26.1`; [deploy/README.md](deploy/README.md) has a working configuration.
 
@@ -105,6 +106,7 @@ To join a server newer than 26.1, run ViaProxy in front of it and set `minecraft
 | Path | What |
 | --- | --- |
 | `docs/status.md` | What is done, what is next |
+| `docs/architecture.md` | How the program is put together, and where to make a change |
 | `docs/roadmap.md`, `docs/design/` | The plan and the designs |
 | `docs/backlog.md` | Small known issues |
 | `src/jarvis/memory/` | The memory store |
