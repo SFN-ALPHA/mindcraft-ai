@@ -49,7 +49,8 @@ export class History {
 
     // a turn is kept with the time it was added, for the records. The model gets its role and content only
     getHistory() { // expects an Examples object
-        return this.turns.map(({ role, content }) => JSON.parse(JSON.stringify({ role, content })));
+        const turns = this.agent.access?.visible(this.turns) ?? this.turns; // fork: a guest's prompt holds their own only
+        return turns.map(({ role, content }) => JSON.parse(JSON.stringify({ role, content })));
     }
 
     async summarizeMemories(turns) {
@@ -98,10 +99,12 @@ export class History {
             role = 'user';
             content = `${name}: ${content}`;
         }
-        this.turns.push({role, content, time: Date.now()});
-        // fork: whose words are now the latest in the conversation. What a guest's turn adds to it is theirs too
+        // fork: whose words these are. What a guest's turn adds to the conversation is theirs too
         const by = role === 'user' ? name : turn?.kind === 'guest' ? turn.speaker : null;
-        if (by) this.agent.access?.said(by, role === 'user' ? said : undefined); // fork: only a player's own words
+        const entry = {role, content, time: Date.now()};
+        this.agent.access?.mark(entry, by, turn); // fork: the guest who may be shown it again
+        this.turns.push(entry);
+        if (by) this.agent.access?.said(by, role === 'user' ? said : undefined); // fork: latest words; only a player's own
         this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
         // one compaction at a time: not every caller waits for add, and two at once summarized from the same old

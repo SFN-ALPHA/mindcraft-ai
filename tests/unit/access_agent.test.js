@@ -3,7 +3,7 @@
 import { test as nodeTest, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import minecraftData from 'minecraft-data';
@@ -12,7 +12,9 @@ import { Agent } from '../../src/agent/agent.js';
 import { ActionManager } from '../../src/agent/action_manager.js';
 import { SelfPrompter } from '../../src/agent/self_prompter.js';
 import { History } from '../../src/agent/history.js';
+import { VisionInterpreter } from '../../src/agent/vision/vision_interpreter.js';
 import { setSettings } from '../../src/agent/settings.js';
+import { strictFormat } from '../../src/utils/text.js';
 import { serverProxy } from '../../src/agent/mindserver_proxy.js';
 import { commandBlock, buildCommand, executeCommand } from '../../src/agent/commands/index.js';
 import { Prompter } from '../../src/models/prompter.js';
@@ -76,7 +78,8 @@ async function makeAgent({ listen_cooldown = 0 } = {}) {
     // upstream's own History.add, which tells access control whose words were added. Here they are kept as [name, content]
     const kept = Object.assign(Object.create(History.prototype), { agent, name: 'Helper', turns: [], max_messages: Infinity });
     agent.history = { add: (name, content, turn) => { agent.turns.push([name, content]); return kept.add(name, content, turn); }, save() {},
-        getHistory: () => agent.turns.map(([name, content]) => ({ role: name === 'system' ? 'system' : 'user', content })) };
+        memory: '', getHistory: () => kept.getHistory() };
+    agent.kept = kept; // upstream's own History, for the tests that save and load it
     agent.kills = [];
     agent.cleanKill = (reason) => agent.kills.push(reason);
     agent.actions = new ActionManager(agent);
@@ -638,6 +641,304 @@ test('with access control off, a reply is said in open chat as before', async ()
     assert.match(await typed(agent, 'Steve', 'allowUser', { name: 'Alex' }), /^Access control is off/);
     await sleep(5);
     assert.deepEqual([chat[0], agent.bot.whispers], ['Hello.', []]);
+});
+
+// the model through upstream's own promptConvo, keeping what it was sent with each request
+function recording(agent, answers = []) {
+    const sent = [];
+    agent.prompter = realPrompter(agent, (turns, prompt) => {
+        sent.push({ turns: turns.map(turn => turn.content), prompt });
+        const next = answers.shift() ?? 'ok';
+        return Promise.resolve(typeof next === 'function' ? next() : next);
+    });
+    agent.prompter.profile.conversing = 'You are a bot. Summary: $MEMORY';
+    return sent;
+}
+const SUMMARY = 'Steve keeps the gold under the floor.';
+const NO_SUMMARY = 'You are a bot. Summary: ';
+
+test('a guest\'s prompt holds their own exchanges and no summary, and the owner\'s holds everything', async () => {
+    const agent = await withGuests();
+    agent.history.memory = SUMMARY;
+    const sent = recording(agent, ['Hello, Alex.', commandBlock('whoCanTalk'), 'Only your friends, sir.', 'I could not say.']);
+    await agent.handleMessage('Alex', 'hello');
+    await agent.handleMessage('Steve', 'who can talk to you?');
+    await agent.handleMessage('Alex', 'what did you just tell him?');
+    assert.deepEqual(sent.at(-1), { turns: ['Alex: hello', 'Hello, Alex.', 'Alex: what did you just tell him?'], prompt: NO_SUMMARY });
+
+    await agent.handleMessage('Steve', 'thank you');
+    const { turns, prompt } = sent.at(-1);
+    assert.equal(prompt, NO_SUMMARY + SUMMARY);
+    assert.deepEqual(turns.filter(content => !content.startsWith('Owner: Steve.')), ['Alex: hello', 'Hello, Alex.',
+        'Steve: who can talk to you?', commandBlock('whoCanTalk'), 'Only your friends, sir.',
+        'Alex: what did you just tell him?', 'I could not say.', 'Steve: thank you']);
+    assert.equal(turns.length, 9, 'with the result of the owner\'s command');
+});
+
+test('each guest reads their own only, in whatever case their name comes', async () => {
+    const agent = await withGuests();
+    const sent = recording(agent, ['Hello, Alex.', 'Hello, Sam.']);
+    await agent.handleMessage('Alex', 'hello');
+    await agent.handleMessage('Sam', 'hi');
+    assert.deepEqual(sent.at(-1).turns, ['Sam: hi']);
+    await agent.handleMessage('alex', 'still there?');
+    assert.deepEqual(sent.at(-1).turns, ['Alex: hello', 'Hello, Alex.', 'alex: still there?']);
+});
+
+test('what a guest\'s turn adds is theirs; a behaviour log, a notice and a timer are not', async () => {
+    const agent = await withGuests();
+    const notices = ['A backup failed.'];
+    agent.memory = { takeNotice: () => notices.shift(), archiveTurn() {} };
+    agent.bot.modes.behavior_log = 'I fled from a creeper.\n';
+    const sent = recording(agent, [commandBlock('noSuchCommand'), commandBlock('whoCanTalk'), 'There you are.']);
+    await agent.handleMessage('Alex', 'who can talk?');
+    await agent.handleMessage('system', 'Timer completed.');
+    await agent.handleMessage('Alex', 'and again?');
+    const [asked, wrong, error, right, result, answer, again, ...rest] = sent.at(-1).turns;
+    assert.deepEqual([asked, wrong, right, answer, again, rest],
+        ['Alex: who can talk?', commandBlock('noSuchCommand'), commandBlock('whoCanTalk'), 'There you are.', 'Alex: and again?', []]);
+    assert.match(error, /noSuchCommand/);
+    assert.match(result, /^Owner: Steve\./);
+    assert.ok(agent.history.getHistory().some(turn => turn.content.startsWith('Recent behaviors log')), 'which is kept');
+    assert.ok(agent.history.getHistory().some(turn => turn.content === 'A backup failed.'));
+});
+
+test('what the page gives under a guest\'s name is not that guest\'s', async () => {
+    const agent = await withGuests();
+    agent.coder = { generateCode: () => Promise.resolve('The vault is built.') };
+    await agent.runUserCommand('Alex', buildCommand('newAction', { prompt: 'build the secret vault' }), null, { operator: true });
+    const sent = recording(agent);
+    await agent.handleMessage('Alex', 'hello');
+    assert.deepEqual(sent.at(-1).turns, ['Alex: hello']);
+});
+
+test('the marks are saved with the history and read back, and what was saved without them is no guest\'s', async () => {
+    const agent = await withGuests();
+    const history = agent.history = agent.kept;
+    history.memory_fp = path.join(mkdtempSync(path.join(root, 'history-')), 'memory.json');
+    const sent = recording(agent, ['Hello, Alex.']);
+    await agent.handleMessage('Alex', 'hello');
+    // as after a restart
+    history.turns = [];
+    history.load();
+    await agent.handleMessage('Alex', 'me again');
+    assert.deepEqual(sent.at(-1).turns, ['Alex: hello', 'Hello, Alex.', 'Alex: me again']);
+
+    writeFileSync(history.memory_fp, JSON.stringify({ memory: SUMMARY,
+        turns: [{ role: 'user', content: 'Alex: from before' }, { role: 'assistant', content: 'An old reply.' }] }));
+    history.load();
+    await agent.handleMessage('Alex', 'and now?');
+    assert.deepEqual(sent.at(-1), { turns: ['Alex: and now?'], prompt: NO_SUMMARY });
+    await agent.handleMessage('Steve', 'hello');
+    assert.deepEqual(sent.at(-1), { turns: ['Alex: from before', 'An old reply.', 'Alex: and now?', 'ok', 'Steve: hello'],
+        prompt: NO_SUMMARY + SUMMARY });
+});
+
+test('with access control off, a prompt holds everything and nothing is marked', async () => {
+    const agent = await withGuests();
+    setSettings({ only_chat_with: [], language: 'en', max_commands: -1, show_command_syntax: 'none', chat_ingame: false });
+    agent.history.memory = SUMMARY;
+    const sent = recording(agent);
+    await agent.handleMessage('Steve', 'hello');
+    await agent.handleMessage('Alex', 'hi');
+    assert.deepEqual(sent.at(-1), { turns: ['Steve: hello', 'ok', 'Alex: hi'], prompt: NO_SUMMARY + SUMMARY });
+    assert.ok(agent.kept.turns.every(entry => !('guest' in entry)));
+});
+
+test('a guest who speaks while the owner\'s command runs does not read the question, which the owner still gets an answer to', async () => {
+    const agent = await withGuests();
+    let release;
+    agent.coder = { generateCode: () => new Promise(resolve => { release = resolve; }) };
+    const build = commandBlock('newAction', { prompt: 'build the vault' });
+    const sent = recording(agent, [build, 'I am busy, Alex.', 'It is built, sir.']);
+    const owner = agent.handleMessage('Steve', 'build the vault');
+    await running(agent, 'action:newAction');
+    await agent.handleMessage('Alex', 'what are you doing?');
+    await sentNow(agent);
+    release('built');
+    await ends(agent, owner);
+    assert.deepEqual(sent[1].turns, ['Alex: what are you doing?']);
+    // held to a guest's rights by then, and still the owner's turn, so it reads it all
+    assert.deepEqual(sent[2].turns, ['Steve: build the vault', build, 'Alex: what are you doing?', 'I am busy, Alex.', 'built']);
+    assert.deepEqual(await sentNow(agent), [['Steve', 'It is built, sir.']]);
+});
+
+// the bot's own lookAt and eyes, with a vision model that keeps what it is sent, and what its prompt may be told
+function sighted(agent, meanwhile = async () => {}) {
+    const dir = mkdtempSync(path.join(root, 'view-'));
+    writeFileSync(path.join(dir, 'view.jpg'), 'x');
+    agent.bot.players.Steve = { entity: { type: 'player', username: 'Steve', position: new Vec3(1, 64, 0) } };
+    Object.assign(agent.bot, { lookAt: async () => {}, blockAtCursor: () => null });
+    agent.vision_interpreter = Object.assign(Object.create(VisionInterpreter.prototype),
+        { agent, allow_vision: true, fp: dir, camera: { capture: () => Promise.resolve('view') } });
+    const saw = [];
+    agent.prompter.profile.image_analysis = 'Describe. Summary: $MEMORY';
+    agent.prompter.vision_model = { sendVisionRequest: async (turns, prompt) => {
+        saw.push({ turns: turns.map(turn => turn.content), prompt, reader: agent.access.reader(), recall: agent.access.mayRecall() });
+        await meanwhile();
+        return 'A player.';
+    } };
+    return saw;
+}
+const look = { target: { player: 'Steve' } };
+
+for (const how of ['the model\'s', 'typed']) {
+    test(`a guest's lookAt, ${how}, is described from their own exchanges, and a summary saved meanwhile keeps the old one`, async () => {
+        const agent = await withGuests();
+        recording(agent, ['Hello, Alex.', 'Yes, sir.', commandBlock('lookAt', look)]);
+        agent.history.memory = SUMMARY;
+        await agent.handleMessage('Alex', 'hello');
+        await agent.handleMessage('Steve', 'my secret');
+
+        let saved;
+        // as when what the command adds to the conversation fills it
+        const saw = sighted(agent, () => agent.prompter.promptMemSaving([]));
+        agent.prompter.profile.saving_memory = 'Old summary: $MEMORY';
+        const answer = agent.prompter.chat_model.sendRequest;
+        agent.prompter.chat_model.sendRequest = (turns, prompt) => prompt.startsWith('Old summary')
+            ? Promise.resolve(saved = prompt) : answer(turns, prompt);
+        if (how === 'typed') await typed(agent, 'Alex', 'lookAt', look);
+        else await agent.handleMessage('Alex', 'look at him');
+        assert.equal(saw.length, 1, 'the picture was described');
+        const [{ turns, prompt }] = saw;
+        assert.equal(prompt, 'Describe. Summary: ');
+        assert.ok(turns.length > 0 && !turns.some(content => content.includes('my secret')), turns.join(' | '));
+        assert.equal(saved, 'Old summary: ' + SUMMARY);
+    });
+}
+
+test('an owner\'s or the bot\'s own lookAt reads everything, though started from within a guest\'s command', async () => {
+    const agent = await withGuests();
+    agent.history.memory = SUMMARY;
+    recording(agent, ['Hello, Alex.', commandBlock('lookAt', look), 'A player, sir.', commandBlock('lookAt', look), 'A player.']);
+    const saw = sighted(agent);
+    await agent.handleMessage('Alex', 'hello');
+    // as what a guest's command set going, a timer or the bot's idle event, carries their turn on with it
+    await agent.access.run({ commandName: '!stats', args: [] }, async () => {
+        assert.equal(agent.access.reader(), 'Alex');
+        await agent.handleMessage('Steve', 'look at me');
+        agent.current_speaker = 'Alex';
+        agent.current_turn = null;
+        await agent.access.run({ commandName: '!stats', args: [] }, () => agent.handleMessage('system', 'look again'));
+    });
+    assert.equal(saw.length, 2);
+    for (const { turns, prompt, reader, recall } of saw) {
+        assert.deepEqual([reader, recall, prompt], [null, true, 'Describe. Summary: ' + SUMMARY]);
+        assert.ok(turns.includes('Alex: hello') && turns.includes('Steve: look at me'), turns.join(' | '));
+    }
+});
+
+test('a guest\'s prompt does not hold the owner\'s goal, and a summary is still written with it', async () => {
+    const agent = await withGuests();
+    Object.assign(agent.self_prompter, { prompt: 'guard the vault', state: 1 }); // active, with no loop running
+    agent.history.memory = SUMMARY;
+    const sent = recording(agent);
+    agent.prompter.profile.conversing = '$SELF_PROMPT|$MEMORY';
+    const goal = 'YOUR CURRENT ASSIGNED GOAL: "guard the vault"\n';
+    await agent.handleMessage('Alex', 'hello');
+    assert.equal(sent.at(-1).prompt, '|');
+    await agent.handleMessage('Steve', 'hello');
+    assert.equal(sent.at(-1).prompt, `${goal}|${SUMMARY}`);
+    // a summary written while a guest's command runs
+    agent.prompter.profile.saving_memory = '$SELF_PROMPT|$MEMORY';
+    await agent.access.prompting.run({ kind: 'guest', speaker: 'Alex' }, () => agent.prompter.promptMemSaving([]));
+    assert.equal(sent.at(-1).prompt, `${goal}|${SUMMARY}`);
+});
+
+for (const [what, reply, heard, asks] of [
+    ['a query', turns => turns.length === 1 ? commandBlock('whoCanTalk') : `Here it is, Alex: ${turns.at(-1).content}`,
+        /^Here it is, Alex: Owner: Steve\./, 2],
+    ['a command refused them', () => remember, /^Refused: Alex is a guest and guests cannot change what I remember/, 3],
+]) {
+    test(`with a goal on, a guest hears what came of ${what}`, async () => {
+        const agent = await withGuests();
+        let steps = 0;
+        let asked = 0;
+        agent.prompter = realPrompter(agent, async (turns) => {
+            await sleep(5);
+            if (!agent.access.reader()) {
+                steps++;
+                return commandBlock('whoCanTalk');
+            }
+            asked++;
+            return reply(turns);
+        });
+        agent.self_prompter.start('guard the base');
+        await until(() => steps > 0, 'the goal under way');
+        await agent.respondFunc('Alex', 'please');
+        await until(() => agent.bot.whispers.some(([to, message]) => to === 'Alex' && heard.test(message)), 'the outcome');
+        // and the goal goes on, with the guest's turn over after as many answers as with no goal
+        const before = steps;
+        await until(() => steps > before, 'the goal\'s next step');
+        assert.equal(asked, asks);
+    });
+}
+
+// upstream's own History as the agent's, with a context small enough to be summarised in a test
+function compacting(agent, max_messages, summary_chunk_size) {
+    const full_history_fp = path.join(mkdtempSync(path.join(root, 'history-')), 'full.json');
+    writeFileSync(full_history_fp, '[]');
+    agent.history = Object.assign(agent.kept, { max_messages, summary_chunk_size, full_history_fp, max_memory_chars: 4000, save() {} });
+    agent.prompter.promptMemSaving = () => Promise.resolve('a summary');
+}
+
+test('a guest\'s turn keeps their question though it is summarised away while the turn runs', async () => {
+    const agent = await withGuests();
+    const sent = recording(agent, [async () => {
+        for (let i = 0; i < 8; i++) await agent.history.add('Steve', `word ${i}`);
+        return commandBlock('whoCanTalk');
+    }, 'Only Steve and you.']);
+    compacting(agent, 6, 4);
+    await agent.handleMessage('Alex', 'who can talk to you?');
+    assert.ok(!agent.history.turns.some(turn => turn.content.includes('who can talk')), 'it has been summarised');
+    const [question, ran, result, ...rest] = sent.at(-1).turns;
+    assert.deepEqual([question, ran, rest], ['Alex: who can talk to you?', commandBlock('whoCanTalk'), []]);
+    assert.match(result, /^Owner: Steve\./);
+    assert.equal(sent.at(-1).prompt, NO_SUMMARY);
+});
+
+// what they asked before has been summarised and the answer to it not, so their part begins with the bot's own words
+test('a guest\'s part of the conversation may start with an answer to them', async () => {
+    const agent = await withGuests();
+    recording(agent, [async () => { await agent.history.add('Steve', 'a word in between'); return 'Hello, Alex.'; }]);
+    compacting(agent, 4, 1);
+    await agent.handleMessage('Alex', 'hello');
+    let told;
+    const answer = agent.prompter.chat_model.sendRequest;
+    agent.prompter.chat_model.sendRequest = (turns, prompt) => {
+        told = structuredClone(turns);
+        return answer(turns, prompt);
+    };
+    await agent.handleMessage('Alex', 'still there?');
+    assert.deepEqual(told, [{ role: 'assistant', content: 'Hello, Alex.' }, { role: 'user', content: 'Alex: still there?' }]);
+    // the backends that use strictFormat, the deployed one among them, put a filler user turn before it
+    assert.deepEqual(strictFormat(told).map(turn => [turn.role, turn.content]),
+        [['user', '_'], ['assistant', 'Hello, Alex.'], ['user', 'Alex: still there?']]);
+});
+
+test('a guest keeps the answer to them though the page runs a command under their name while it is written', async () => {
+    const agent = await withGuests();
+    const sent = recording(agent, [async () => {
+        await agent.runUserCommand('Alex', buildCommand('whoCanTalk', {}), null, { operator: true });
+        return 'Hello, Alex.';
+    }]);
+    await agent.handleMessage('Alex', 'hello');
+    await agent.handleMessage('Alex', 'again');
+    assert.deepEqual(sent.at(-1).turns, ['Alex: hello', 'Hello, Alex.', 'Alex: again']);
+});
+
+test('a guest\'s answer still reaches them after an owner\'s turn has taken the speaker', async () => {
+    const agent = await withGuests();
+    let owner;
+    agent.script = [async () => {
+        owner = agent.handleMessage('Steve', 'where am I?');
+        await until(() => agent.current_speaker === 'Steve', 'the owner\'s turn');
+        return 'I am here, Alex.';
+    }, 'At the base, sir.'];
+    await agent.handleMessage('Alex', 'are you there?');
+    await owner;
+    assert.deepEqual(await sentNow(agent),
+        [['Steve', 'I am here, Alex.'], ['Alex', 'I am here, Alex.'], ['Steve', 'At the base, sir.']]);
 });
 
 test('a grant that runs out stops what the guest has running', async () => {

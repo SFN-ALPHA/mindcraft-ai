@@ -318,10 +318,11 @@ export class Agent {
         if (await this.access?.floor(turn) === false) return false;
 
         // Handle other user messages
-        await this.history.add(source, message);
+        await this.history.add(source, message, turn); // fork: turn: a guest's question is kept with it
         this.history.save();
 
-        if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
+        // fork: not a guest's turn, which alone can tell them what came of a command: a goal's turns answer the owners
+        if (!self_prompt && this.self_prompter.isActive() && turn?.kind !== 'guest') // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
@@ -332,13 +333,13 @@ export class Agent {
             }
             if (checkInterrupt()) break; // fork: it may have waited, and been told to stop meanwhile
             this.flushBotMessages();
-            let history = this.history.getHistory();
             let res;
             this.prompting++;
             const prompt_number = ++this.prompts_started;
             try {
-                // fork: the prompt is told whose turn it is: a guest's gets nothing from long-term memory
-                const ask = () => this.prompter.promptConvo(history);
+                // fork: the prompt is told whose turn it is, and the history is read for it: a guest's holds their own
+                // exchanges only, and nothing from long-term memory
+                const ask = () => this.prompter.promptConvo(this.history.getHistory());
                 res = await (this.access ? this.access.asking(turn, ask) : ask());
                 this.prompts_finished = Math.max(this.prompts_finished, prompt_number);
             } finally {

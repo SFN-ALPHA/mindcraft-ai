@@ -53,6 +53,16 @@ A new guest would not hear the result of the command that let them in, so `!allo
 
 With access control off, replies go to open chat as upstream.
 
+## What a guest's prompt holds
+
+**On a guest's turn the model is given that guest's own exchanges with the bot, and neither the summary nor the goal.** A model can repeat anything in its prompt to the one it answers, so what is not for a guest is left out of the prompt rather than forbidden in it.
+
+Each entry of the conversation is marked as it is added. A guest's message is theirs, and so is what their turn adds: the bot's replies and the results and errors of its commands. Everything else is no guest's: the owners' messages, what their turns and the bot's own add, behaviour logs, notices, timers, and what a command picked in the page adds, under whatever name. A chat message that the page sends under a guest's name is that guest's, and is answered to them as if they had said it.
+
+A prompt for a guest holds the entries marked as theirs, in order, with `$MEMORY` and `$SELF_PROMPT` empty. The same goes for a prompt that a guest's command asks for, typed or not, as when `!lookAt` has the vision model describe the view. If summarising takes a guest's question while their turn still runs, as in a busy conversation it can, the prompt starts with it all the same. Every other prompt holds everything, what guests said and were told included, an owner's turn that a guest's words hold back too. Summarising, the long-term archive and the count of who spoke last see every entry, and a summary is written from the old one and the goal, whoever's turn it comes up in.
+
+The marks are saved with the history in `memory.json`. An entry without one, as all that was saved before there were marks, is no guest's. A guest reads their own exchanges of an earlier grant too, while it is still in the conversation; what has been summarised is gone for them, but for what their turn is answering. With access control off nothing is marked or left out.
+
 ## Where each rule is enforced
 
 | Rule | Where |
@@ -66,6 +76,7 @@ With access control off, replies go to open chat as upstream.
 | No way dug or built on a guest's errand | `guard.js` (`walksOnly`), asked by the path search and by `skills.js` |
 | Typed commands, one a second | `respondFunc` in `agent.js`, `Access.takesCommand` |
 | Long-term memory | `AgentMemory.recallFor` (`Access.mayRecall`) and `sourceFor` |
+| What of the conversation, the summary and the goal a guest's prompt holds | `History.add` marks each entry (`Access.mark`); `History.getHistory` (`Access.visible`) and `$MEMORY` and `$SELF_PROMPT` in `prompter.js` (`Access.reader`) leave out what is not the guest's, going by the turn (`Access.asking`) or the guest's command (`Access.run`) |
 | Who hears a reply | `openChat` and `Access.audience`, by the source `routeResponse` passes on; `runUserCommand` passes none for the page's command |
 | A command from the MindServer page has an owner's rights | `mindserver_proxy.js` |
 | A death message carries no weapon's name, and no name somebody chose but that of a player in the game | `death.js` |
@@ -78,7 +89,7 @@ mineflayer reads a sender out of the chat line with loose patterns, which would 
 
 ## Several people, one conversation
 
-All turns share one conversation, so three things are kept, and every rule about turns follows from them.
+All turns share one conversation, of which a guest's turn reads only its own part ([above](#what-a-guests-prompt-holds)). Three things are kept, and every rule about turns follows from them.
 
 ### Words: who spoke last
 
@@ -133,6 +144,8 @@ A newer question throws away the answer being written, so turns wait:
 
 Guests' turns and the bot's own are served in the order they came, and one that asks again joins the back, so none starves. An owner waits for at most the answer being written.
 
+While a goal is on, an owner's turn stops at one answer, and the goal's next turn carries on and tells them the rest. A guest's turn goes on after a command as it does with no goal: the goal's answers are whispered to the owners only, so the guest would never hear what came of it. The goal and the guest take turns at asking.
+
 The bot's own turn puts its message in the conversation at once. **If an owner speaks before it has asked anything, it asks nothing:** an event from before the owner's words must not replace what they asked for, which with nobody else about the newer question would have seen to. A goal goes on.
 
 **A guest cannot flood.** One message of each guest is answered at a time. While it waits or is being answered, what they say next replaces the waiting one: of several lines in a row the last is read, and the others reach neither the model nor the history. A message stops counting as being answered once its turn sets about doing something (a command that moves the bot or acts), so that the guest can still say stop. Such a turn ends when a later one of theirs sets about something, so at most two turns of a guest are live: one with a chore under way and one being answered.
@@ -145,8 +158,8 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 
 **What a guest can see**
 
-- The owner's earlier messages, the results of an owner's `!recall` and the rolling summary are in the shared history. They are in a guest's prompt and can come out in an answer to a guest.
-- A guest is whispered only the answers to them, but an answer is written from the shared history, so it can repeat what the owner was told. A guest who speaks while an owner's command is running can be the one whose turn answers the owner's question.
+- Beside their own exchanges, a guest's prompt holds what the bot is and knows now: its position, health and surroundings, who is nearby and what it is doing; its inventory; and the base book. An answer to them can repeat any of it.
+- The queries a guest may run tell more: what is in a chest (`!viewChest`), the saved templates, the names of the other guests (`!whoCanTalk`).
 
 **What a guest can still affect**
 
@@ -171,7 +184,8 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 
 **Where it is strict**
 
-- A guest does not hear what the bot says on its own, even about their chore: that a mode cut it short, or what the bot answers when it takes it up again.
+- A guest does not hear what the bot says on its own, even about their chore: that a mode cut it short, or what the bot answers when it takes it up again. None of it is in their prompt either.
+- A guest's turn knows nothing of the rest of the conversation, so it cannot answer "what did he just ask you?" or take up "help me with that".
 - The owner's untyped message waits for a guest's answer to finish, even after a revoke.
 - The owner says an order again if a turn that did not start with it gets to it more than two minutes later.
 - One mention gives one grant. A model that gave the wrong number of minutes cannot correct it until the owner names the player again, and one message cannot both end a grant and renew it.

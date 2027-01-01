@@ -51,7 +51,7 @@ A message that contains a command typed the old way, such as `!stats`, runs that
 
 ### History
 
-`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the oldest three quarters are removed, the model rewrites the summary in `history.memory` to include them, and the removed turns are appended to a file under `histories/`. `History.save` writes the summary and the remaining turns to `memory.json`.
+`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the oldest three quarters are removed, the model rewrites the summary in `history.memory` to include them, and the removed turns are appended to a file under `histories/`. `History.save` writes the summary and the remaining turns to `memory.json`. A guest's entries are marked as theirs, and a prompt for a guest holds those alone, with no summary or goal ([design/access.md](design/access.md)).
 
 ### The prompt
 
@@ -107,13 +107,13 @@ The reply goes out through `routeResponse` and `openChat`: as whispers to the `o
 | Upstream file | What the hook does | Calls into |
 | --- | --- | --- |
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
-| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
+| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; lets a guest's turn go past one answer while a goal runs; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
 | `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
 | `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/fork/base/guard.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
 | `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/fork/access/service.js` |
-| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename) | `src/fork/memory/service.js` (through `agent.memory`) |
-| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL` | `src/fork/prompt_layout.js`, `src/fork/base/book.js` |
+| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename); marks a guest's entries, and gives a guest's prompt those alone | `src/fork/memory/service.js` (through `agent.memory`), `src/fork/access/service.js` (through `agent.access`) |
+| `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL`; leaves `$MEMORY` and `$SELF_PROMPT` empty for a guest | `src/fork/prompt_layout.js`, `src/fork/base/book.js`, `src/fork/access/service.js` |
 | `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/fork/restart_policy.js` |
 | `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/fork/tick_end.js`, `src/fork/position_throttle.js` |
 
@@ -121,7 +121,7 @@ Not every change outside `src/` has a marker. The full list of changed upstream 
 
 ### Prompt layout: `src/fork/prompt_layout.js`
 
-A model server such as llama.cpp can reuse its work on the part of a prompt that has not changed. A profile may therefore put everything that changes each turn (state, inventory, examples, recall, goal) in `conversing_context`. `withContext` adds it as a last `system` turn after the conversation, so the system prompt stays identical between turns until the rolling summary in `$MEMORY` is rewritten. Measurements are in [design/model-latency.md](design/model-latency.md).
+A model server such as llama.cpp can reuse its work on the part of a prompt that has not changed. A profile may therefore put everything that changes each turn (state, inventory, examples, recall, goal) in `conversing_context`. `withContext` adds it as a last `system` turn after the conversation, so the system prompt stays identical between turns until the rolling summary in `$MEMORY` is rewritten, or left out for a guest. Measurements are in [design/model-latency.md](design/model-latency.md).
 
 ### Long-term memory: `src/fork/memory/`
 

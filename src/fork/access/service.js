@@ -2,6 +2,9 @@
 // only_chat_with; a guest is a player an owner let in for a time. Everything here fails closed.
 // With no owners named, access control is off and upstream's behaviour stands. See docs/design/access.md.
 //
+// A model can repeat anything in its prompt, so a guest's prompt holds their own part of the conversation only: mark()
+// records it as it is added, and visible() and reader() leave out the rest when a guest's prompt is written.
+//
 // Three things decide what happens with several people in one conversation:
 // - words: History.add reports every player's words to said(), so they are numbered in the order the model reads
 //   them, however they got there. A turn is held to a guest's limits when a guest's words came after the owner's.
@@ -87,7 +90,7 @@ export class Access {
         this.acting = new Map(); // by nameKey: for the turn about to be made, called when it sets about doing something
         this.chores = new Map(); // by nameKey: the guest's turn that last did
         this.typed_at = new Map(); // by nameKey
-        this.prompting = new AsyncLocalStorage(); // the turn a prompt is being written for
+        this.prompting = new AsyncLocalStorage(); // the turn a prompt is being written for, or a guest's command is running for
         this.incoming = new AsyncLocalStorage(); // the chat message being taken into the conversation
         this.timers = new Map();
     }
@@ -148,8 +151,7 @@ export class Access {
      */
     said(name, text) {
         if (!this.enabled) return;
-        // the page's operator, giving a command that goes into the conversation
-        if (this.isOwner(name) || (this.agent.current_turn?.operator && name === this.agent.current_speaker)) {
+        if (this.ownerWords(name)) {
             this.ownerSpoke();
             this.owner_words_at = this.stamp;
             // kept only under an owner's own name: the operator has the command itself to pick
@@ -158,6 +160,11 @@ export class Access {
         }
         this.guest_words = { name, at: ++this.stamp };
         this.store?.hold(name);
+    }
+
+    // an owner's, or the page operator's, giving a command that goes into the conversation
+    ownerWords(name) {
+        return this.isOwner(name) || (!!this.agent.current_turn?.operator && name === this.agent.current_speaker);
     }
 
     // an owner's words, for the changes of who is heard that they may lead to. A chat message counts as said when it came
@@ -358,6 +365,40 @@ export class Access {
         return !turn || !this.enabled || !(turn.kind === 'guest' || this.heldBy(turn));
     }
 
+    /** The guest the prompt being written is for, or null: then it may hold the whole conversation and its summary. */
+    reader() {
+        const turn = this.prompting.getStore();
+        return turn?.kind === 'guest' ? turn.speaker : null;
+    }
+
+    /**
+     * Marks an entry of the conversation, as it is added, with the guest it belongs to, who alone of the guests is shown
+     * it again: none for an owner's words or the page's, nor with access control off.
+     * @param {Object} entry - as History keeps it.
+     * @param {string|null} by - who said it, or the guest whose turn added it.
+     * @param {Object} [turn] - the one that adds it, if a turn does.
+     */
+    mark(entry, by, turn) {
+        if (!by || !this.enabled) return;
+        if (turn?.kind !== 'guest') {
+            if (!this.ownerWords(by)) entry.guest = by;
+            return;
+        }
+        // a guest's own turn adds theirs, whatever the page does meanwhile under their name
+        entry.guest = turn.speaker;
+        if (entry.role === 'user') turn.question = entry;
+    }
+
+    /** The entries of the conversation that the prompt being written may hold: for a guest, their own only. */
+    visible(entries) {
+        const turn = this.prompting.getStore();
+        if (turn?.kind !== 'guest') return entries;
+        // one with no mark, as all that was saved before there were marks, is no guest's
+        const theirs = entries.filter(({ guest }) => guest && nameKey(guest) === nameKey(turn.speaker));
+        // summarising may have taken what they asked while the turn ran, and the model has to know what it answers
+        return turn.question && !theirs.includes(turn.question) ? [turn.question, ...theirs] : theirs;
+    }
+
     /**
      * Why a command may not run for the current turn, as a sentence, or nothing if it may. Changes nothing.
      * @param {{commandName: string, args: any[]}} command
@@ -446,7 +487,11 @@ export class Access {
         if (commandName === '!stop' || commandName === '!endGoal') this.work.drop();
         // what the bot starts on its own after a guest's words is that guest's, unless it is going back to other work
         if (role === 'self' && POLICY[commandName]?.guest) guest = this.heldBy(turn);
-        return this.work.as({ guest, own: role === 'self', what: subject(commandName, args) }, perform);
+        const work = () => this.work.as({ guest, own: role === 'self', what: subject(commandName, args) }, perform);
+        // what a guest's command asks a model, as !lookAt does, is asked as on a guest's turn, though it was typed. Any
+        // other command drops a guest's turn that it may have been started under
+        const asker = role !== 'guest' ? undefined : turn?.kind === 'guest' ? turn : { kind: 'guest', speaker: guest };
+        return this.prompting.run(asker, work);
     }
 
     /** True exactly while the action now running was asked for by a guest. */

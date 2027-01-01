@@ -10,11 +10,13 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - In the deploy rehearsal the bot tried `!newAction` to dig to the surface, found it disabled and said so. Milestone 1's commands should cover such basics, so it does not need generated code for them.
 - Template materials: `redstone_wire`, `tripwire`, crops and potted plants are listed as "not items"; a wheat crop counts as wheat, not seeds; candles, sea pickles and snow layers count as one whatever their number. Fix before building from templates.
 - Seen in the rehearsal with the real model on 2027-01-01, none of it blocking:
-  - The bot often answers twice: once at once, and again when a command's result comes back. It also says a thing is done before the command has answered, and corrects itself when it is refused.
-  - It saves passing things as memories ("the zone testpad was removed"), and a later answer mixed such a note up with the base book. What is worth remembering needs a rule in the prompt or in code.
   - Once, the model wrote a command in another format (`<tool_call> <function=command> {"name": "whoCanTalk"}`), and the text went to chat as it was. Nothing ran; it gave the command properly on its next reply. Text that looks like a command and is not one should not be whispered.
-  - Replies show the command in chat (`show_command_syntax` is `full`), and a long reply is cut where a whisper's length ends, sometimes inside a word.
+  - A long reply is cut where a whisper's length ends, sometimes inside a word. Split it at a space.
   - At every start the journal has `Error getting server ... Expected 26.1, but found 26.4` (upstream's status ping sees the server behind the bridge) and three times `Error with embedding model, using word-overlap instead` (upstream picks examples and skills with an embedding model the profile does not name). Both are harmless and hide real errors. The second could use the embedding server that memory uses.
+- The model sometimes answers from what its prompt holds where a command would check it ("Only you, sir" with no `!whoCanTalk`). Right so far; a behaviour test with the real model should watch for it.
+- `Access.said` takes what a guest's turn adds for the page operator's words if the page ran a command under that guest's name meanwhile, which lifts the guest's hold early. Pass the turn to `said`, as `mark` gets it.
+- A typed `!lookAt` from a guest with no earlier exchanges sends the vision model the image alone. And `strictFormat` turns an image that follows a user or system entry into `[object Object]` (upstream; vision is off in the deployed settings).
+- When a prompt is too long, `lmstudio.js` drops the first turn and retries; on a guest's turn that can be their question.
 - `!describeTemplate` with a `layer` prints the map whatever its width. Cap it, so a wide layer cannot flood a small model's context.
 - Sign text is captured into templates but has not been read from a real sign in an in-world test. It is not shown to the model, and should stay out of prompts unless treated as untrusted text.
 
@@ -41,7 +43,6 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 ## Access
 
-- A guest's prompt holds the shared conversation, so the owner's earlier messages, what an owner's `!recall` returned and the rolling summary can come out in an answer to a guest. Give a guest's turn only the turns since that guest was let in, and no summary.
 - When a goal is held because a guest spoke and the owner is away, the notice is whispered once, possibly to nobody. Keep it for when the owner next speaks.
 - On a server that puts a rank or team prefix on names, nobody is heard, the owner included, because a sender's name must match the chat line exactly. Support a configured name format if such a server is ever used.
 - For guests, `!collectBlocks` refuses some ordinary blocks (cobblestone, sandstone, terracotta, obsidian, moss). Widen the list if it gets in the way.
