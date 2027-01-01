@@ -11,11 +11,15 @@ import {
 const strings = (object) => Object.fromEntries(Object.entries(object).map(([key, value]) => [key, nbt.string(value)]));
 const ints = (values) => nbt.list(nbt.int(values));
 
+// how a palette entry is keyed up to 26.1.2, and from 26.4
+const OLD = { name: 'Name', properties: 'Properties' };
+const NEW = { name: 'id', properties: 'properties' };
+
 // a structure file built here: palette as [name, properties], blocks as [pos, state, block entity]
-function structure({ size, palette, blocks, palettes = false, version = 4790 }) {
+function structure({ size, palette, blocks, palettes = false, version = 4790, keys = OLD }) {
     const states = nbt.list(nbt.comp(palette.map(([name, properties]) => ({
-        Name: nbt.string(`minecraft:${name}`),
-        ...(properties && { Properties: nbt.comp(strings(properties)) }),
+        [keys.name]: nbt.string(`minecraft:${name}`),
+        ...(properties && { [keys.properties]: nbt.comp(strings(properties)) }),
     }))));
     return gzipSync(nbt.writeUncompressed(nbt.comp({
         DataVersion: nbt.int(version),
@@ -84,6 +88,31 @@ test('the first of several palettes is taken, and older sign text is read', () =
     assert.deepEqual(old.signs, [{ x: 0, y: 0, z: 0, front: 'Inn', back: '' }]);
 });
 
+test('the palette of 26.4, keyed id and properties, reads as the older one does', () => {
+    const now = new Date(0);
+    const older = templateFromStructure(structure(HOUSE), { name: 'house', now });
+    const newer = templateFromStructure(structure({ ...HOUSE, keys: NEW, version: 5136 }), { name: 'house', now });
+    assert.equal(newer.error, undefined);
+    assert.deepEqual(newer, older);
+
+    const several = templateFromStructure(structure({
+        size: [1, 1, 1], palette: [['oak_log', { axis: 'x' }]], blocks: [[[0, 0, 0], 0]], palettes: true, keys: NEW,
+    }), { name: 'log' });
+    assert.deepEqual(several.palette, ['oak_log[axis=x]']);
+});
+
+test('a palette that is not understood is refused, not imported as blocks without a name', () => {
+    const one = { size: [1, 1, 1], palette: [['stone']], blocks: [[[0, 0, 0], 0]] };
+    const read = (extra) => templateFromStructure(structure({ ...one, ...extra }), { name: 'x' });
+    const noName = read({ keys: { name: 'block', properties: 'properties' } });
+    assert.match(noName.error, /palette entry 0 has no block name/);
+    assert.equal(noName.unread, true);
+    assert.match(read({ palette: [['stone'], ['Not A Block']] }).error, /palette entry 1 has no block name/);
+    const states = read({ palette: [['oak_log', { axis: 'x' }]], keys: { name: 'id', properties: 'state' } });
+    assert.match(states.error, /palette entry 0 \(oak_log\) has the unknown key state/);
+    assert.equal(states.unread, true);
+});
+
 test('what is not a sound structure is refused with a reason, never thrown', () => {
     const good = structure(HOUSE);
     const refused = (buffer, reason) => assert.match(templateFromStructure(buffer, { name: 'x' }).error ?? '', reason);
@@ -93,8 +122,10 @@ test('what is not a sound structure is refused with a reason, never thrown', () 
     refused(gzipSync(nbt.writeUncompressed(nbt.comp({ DataVersion: nbt.int(1) }, ''), 'big')), /not a structure file/);
     refused(undefined, /damaged/);
     refused(structure({ size: [MAX_VOLUME, 2, 1], palette: [['stone']], blocks: [[[0, 0, 0], 0]] }), /too large/);
-    refused(structure({ size: [1, 1, 1], palette: [['stone']], blocks: [[[5, 0, 0], 0]] }), /outside/);
-    refused(structure({ size: [1, 1, 1], palette: [['stone']], blocks: [[[0, 0, 0], 4]] }), /outside/);
+    refused(structure({ size: [1, 1, 1], palette: [['stone']], blocks: [[[5, 0, 0], 0]] }), /outside its size/);
+    refused(structure({ size: [1, 1, 1], palette: [['stone']], blocks: [[[0, 0, 0], 4]] }), /outside its palette/);
+    refused(structure({ size: [1, 1, 1], palette: [['stone']], blocks: [[[0, 0, 0], 0], [[0, 0, 0], 0]] }),
+        /lists 2 blocks, and its size holds 1/);
     refused(structure({ size: [1, 1, 1], palette: [['air']], blocks: [[[0, 0, 0], 0]] }), /no blocks/);
 });
 

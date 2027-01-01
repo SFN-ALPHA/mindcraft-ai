@@ -21,7 +21,7 @@ const USAGE = `Usage: node tools/import-structures.js --jar PATH --match TEXT --
   --replace       overwrite templates that are already there
   --list          only print what would be imported
 
-Exit code: 0 if anything was imported or listed, 1 if nothing was, 2 for bad usage.`;
+Exit code: 0 if anything was imported or listed, 1 if nothing was or a file could not be read, 2 for bad usage.`;
 
 function usage(problem) {
     console.error(`${problem}\n\n${USAGE}`);
@@ -69,11 +69,22 @@ export function run(args) {
     const matched = found.files.filter(file => file.path.includes(match));
     const taken = new Set();
     let done = 0, kept = 0, skipped = 0;
+    const unread = [];
     for (const file of matched) {
         const name = templateName(file.path, prefix, taken);
         let line;
         try {
-            const template = templateFromStructure(file.read(), { name });
+            let template;
+            try {
+                template = templateFromStructure(file.read(), { name });
+            } catch (err) {
+                template = { error: `It can't be taken out of the jar (${err.message}).`, unread: true };
+            }
+            if (template.unread) {
+                unread.push(`${file.path}: ${template.error}`);
+                console.log(`could not read ${unread.at(-1)}`);
+                continue;
+            }
             if (template.error) throw new Error(template.error);
             let blocks = 0;
             for (const _ of nonAirBlocks(template)) blocks++;
@@ -94,8 +105,10 @@ export function run(args) {
         console.log(line);
     }
     console.log(`${list ? 'Would import' : 'Imported'} ${done} of ${matched.length} files matching "${match}"` +
-        `${kept ? `, ${kept} already there` : ''}${skipped ? `, ${skipped} skipped` : ''}.`);
-    return done > 0 ? 0 : 1;
+        `${kept ? `, ${kept} already there` : ''}${skipped ? `, ${skipped} skipped` : ''}` +
+        // the first reason is repeated, as one change of the game's format fails every file alike
+        `${unread.length ? `, ${unread.length} could not be read: ${unread[0]}` : '.'}`);
+    return done > 0 && unread.length === 0 ? 0 : 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = run(process.argv.slice(2));

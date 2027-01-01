@@ -141,6 +141,7 @@ node tools/import-structures.js --jar cache/mojang_<version>.jar --match village
 ```
 
 - **They stay out of the repository.** The files are Mojang's. Nothing taken from a jar, converted or not, is committed, not even as a test fixture. The templates land in `bots/<name>/templates/`, which git ignores.
+- **Two forms of the palette.** Up to 26.1.2 a palette entry has `Name` and `Properties`, from 26.4 `id` and `properties`; both are read. A file in a form that is not known is counted as one that could not be read, with the reason, and no template is written from it.
 - **`structure_void`** is a palette entry that means "whatever is there": a position the file does not list, or lists as structure void. It is not built, not counted as a material and not compared. A jigsaw block is imported as the block it turns into.
 - **Turning.** `rotate.js` turns a template by quarter turns, clockwise from above, with its signs and learned facts. A block is turned by the properties that name a direction, so no list of block names is needed.
 - **Aged blocks.** The game changes some blocks as it places a structure, such as cobblestone to mossy cobblestone. The import does not guess at this. `sameKind` in `structure_nbt.js` says which blocks stand for each other, for the comparison to use.

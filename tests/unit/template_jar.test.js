@@ -123,3 +123,26 @@ test('the import tool lists what matches and answers bad usage with 2', (t) => {
     assert.equal(run(['--jar', jar]), 2);
     assert.equal(run(['--jar', jar, '--match', 'village', '--bot', '../x']), 2);
 });
+
+test('the import tool counts a file it does not understand, says why and exits with 1', (t) => {
+    const dir = folder(t);
+    const strange = gzipSync(nbt.writeUncompressed(nbt.comp({
+        size: nbt.list(nbt.int([1, 1, 1])),
+        palette: nbt.list(nbt.comp([{ block: nbt.string('minecraft:stone') }])),
+        blocks: nbt.list(nbt.comp([{ pos: nbt.list(nbt.int([0, 0, 0])), state: nbt.int(0) }])),
+    }, ''), 'big'));
+    const other = PIECE.replace('_1.nbt', '_2.nbt');
+    const said = [];
+    t.mock.method(console, 'log', (line) => said.push(line));
+    const from = process.cwd();
+    t.after(() => process.chdir(from));
+
+    const none = write(dir, 'none.jar', zip({ [PIECE]: strange, [other]: strange }));
+    assert.equal(run(['--jar', none, '--match', 'village', '--list']), 1);
+    assert.match(said.at(-1), /Would import 0 of 2 .*, 2 could not be read: .*_1\.nbt: .*palette entry 0 has no block name/);
+    assert.equal(said.filter(line => line.startsWith('could not read ')).length, 2);
+
+    const some = write(dir, 'some.jar', zip({ [PIECE]: stone, [other]: strange }));
+    assert.equal(run(['--jar', some, '--match', 'village', '--list']), 1);
+    assert.match(said.at(-1), /Would import 1 of 2 .*, 1 could not be read: .*_2\.nbt/);
+});
