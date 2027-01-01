@@ -131,3 +131,18 @@ One build is studied at a time. The study is held in memory, and is dropped when
 | `!studyCancel` | drops the study |
 
 **The owner's yes is checked in code.** A save is refused until the read back has been given as it now stands, and the model's turn is refused until an owner has said something sent after that. It does not judge whether what he said was a yes. A command the owner types himself needs no more than the read back. With access control off only the read back is asked for.
+
+## The game's own structures
+
+Village houses and other generated buildings come from structure files inside the server jar, so the original of a damaged one exists. `tools/import-structures.js` turns those files into templates of a bot:
+
+```
+node tools/import-structures.js --jar cache/mojang_<version>.jar --match village/plains/houses --bot NAME
+```
+
+- **They stay out of the repository.** The files are Mojang's. Nothing taken from a jar, converted or not, is committed, not even as a test fixture. The templates land in `bots/<name>/templates/`, which git ignores.
+- **`structure_void`** is a palette entry that means "whatever is there": a position the file does not list, or lists as structure void. It is not built, not counted as a material and not compared. A jigsaw block is imported as the block it turns into.
+- **Turning.** `rotate.js` turns a template by quarter turns, clockwise from above, with its signs and learned facts. A block is turned by the properties that name a direction, so no list of block names is needed.
+- **Aged blocks.** The game changes some blocks as it places a structure, such as cobblestone to mossy cobblestone. The import does not guess at this. `sameKind` in `structure_nbt.js` says which blocks stand for each other, for the comparison to use.
+- **Not yet:** finding which template a damaged building is, at which turn, and listing the repairs.
+

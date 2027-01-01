@@ -4,8 +4,10 @@
 //
 // Blocks are run-length encoded as [count, paletteIndex] pairs, ordered by y (bottom to top), then z (north to
 // south), then x (west to east). A palette entry is the block name with all of its properties: name[k=v,...].
+// The entry structure_void means "whatever is there": it is not built, not a material and not compared.
 
 export const FORMAT = 1;
+export const VOID = 'structure_void';
 export const MAX_VOLUME = 100000;
 const MAX_MAP_BLOCKS = 2048;
 const MAX_DIFFERENCES = 40;
@@ -205,11 +207,11 @@ function* positions(template) {
     }
 }
 
-/** Iterates the blocks that are not air, as { x, y, z, name, properties } with relative positions. */
+/** Iterates the blocks that are not air or structure_void, as { x, y, z, name, properties } with relative positions. */
 export function* nonAirBlocks(template) {
     const parsed = template.palette.map(parseEntry);
     for (const { x, y, z, index } of positions(template)) {
-        if (parsed[index].name !== 'air') yield { x, y, z, ...parsed[index] };
+        if (parsed[index].name !== 'air' && parsed[index].name !== VOID) yield { x, y, z, ...parsed[index] };
     }
 }
 
@@ -227,6 +229,7 @@ export function materialsFor(template, itemExists) {
     const not_items = {};
     for (const [count, index] of template.blocks) {
         const { name, properties } = parsed[index];
+        if (name === VOID) continue;
         // the second block of a door, tall plant or bed comes with the first
         if (properties.half === 'upper' || properties.part === 'head') continue;
         if ((name === 'water' || name === 'lava') && (properties.level ?? 0) !== 0) continue;
@@ -265,7 +268,7 @@ export function describeTemplate(template, { layer, itemExists } = {}) {
 
     let total = 0;
     for (const [count, index] of template.blocks) {
-        if (cells[index].name !== 'air') total += count;
+        if (cells[index].name !== 'air' && cells[index].name !== VOID) total += count;
     }
     const { items, not_items } = materialsFor(template, itemExists);
     delete not_items.air;
@@ -285,7 +288,7 @@ export function describeTemplate(template, { layer, itemExists } = {}) {
     for (const level of shown) {
         for (let i = level * size.x * size.z; i < (level + 1) * size.x * size.z; i++) {
             const { name, state } = cells[indexes[i]];
-            if (name === 'air') continue;
+            if (name === 'air' || name === VOID) continue;
             counts[name] = (counts[name] || 0) + 1;
             state_counts[state] = (state_counts[state] || 0) + 1;
         }
@@ -296,9 +299,10 @@ export function describeTemplate(template, { layer, itemExists } = {}) {
     // one symbol per block state if there are enough symbols, otherwise one per block type
     const use_states = Object.keys(state_counts).length <= symbols.length;
     const keys = use_states ? byCount(state_counts) : names;
-    const symbol_of = { air: '.' };
+    const symbol_of = { air: '.', [VOID]: '_' };
     keys.forEach((key, i) => symbol_of[key] = symbols[i]);
-    res += `\nMap legend: .=air ` + keys.map(key => `${symbol_of[key]}=${key}`).join(' ');
+    const has_void = cells.some(cell => cell.name === VOID);
+    res += `\nMap legend: .=air ${has_void ? '_=whatever is there ' : ''}` + keys.map(key => `${symbol_of[key]}=${key}`).join(' ');
     res += `\nEach layer is seen from above, layer 0 is the bottom. Columns are x=0 to ${size.x - 1} (west to east), rows are z=0 to ${size.z - 1} (north to south).`;
     let prev_map = null;
     let prev_level = null;
@@ -310,6 +314,7 @@ export function describeTemplate(template, { layer, itemExists } = {}) {
         }
         const map = rows.join('\n');
         if (/^[.\n]*$/.test(map)) res += `\nlayer ${level}: all air`;
+        else if (/^[_\n]*$/.test(map)) res += `\nlayer ${level}: whatever is there`;
         else if (map === prev_map) res += `\nlayer ${level}: same as layer ${prev_level}`;
         else {
             res += `\nlayer ${level}:\n${map}`;
@@ -334,13 +339,14 @@ export function compareTemplate(template, readBlock, origin, { ignore_properties
     const comparable = (properties) => Object.fromEntries(
         Object.entries(properties).filter(([key]) => !ignore_properties.includes(key)));
     for (const position of positions(template)) {
+        const want = expected[position.index];
+        if (want.name === VOID) continue;
         const x = origin.x + position.x, y = origin.y + position.y, z = origin.z + position.z;
         const block = readBlock(x, y, z);
         if (!block) {
             result.unloaded++;
             continue;
         }
-        const want = expected[position.index];
         const name = AIR_NAMES.includes(block.name) ? 'air' : block.name;
         let kind = null;
         if (want.name === 'air') {
