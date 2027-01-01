@@ -32,6 +32,21 @@ The model does the deciding; tools give it the facts and carry out the long part
 2. **Carrying it out**: the small commands exist (go to a place, collect, take from a chest, smelt, craft). A long job is recorded with its steps and progress, so a meal, a fight, a request or a restart interrupts it and it goes on (addition B in the roadmap). The bot reports at each stage and stops to ask when a step fails twice or a source is empty.
 3. **Checking**: after each stage the count is read back (inventory, the chest), as the bot's programs already check their own work.
 
+## The materials plan
+
+The planning behind `!materialsPlan` is in `src/fork/supply/`, as logic with no game in it; the command and the carrying out are not built yet. `materialsPlan(wants, context)` answers what it takes to end up with a list of items: the steps in the order they can be done, what comes out of which chest, what is to be gathered and from where, what is missing, which choices it made, and the same in short text (at most about 1,500 characters) for the model to read. It proposes; the owner and the model change it by asking again with a preference, and plan again after each stage or failure with what the bot then carries.
+
+Its rules:
+
+- **What exists is used first, at every level**: what is carried, then the chests, then whatever can be crafted wholly from those, before anything is gathered. Stock is never counted twice, and what a craft leaves over is used.
+- **Choices between materials** (which wood, coal or charcoal) go by what is on hand, then the owner's preference, then a source named for one of them, then the usual one. A thing to be avoided is not used. The plan says what it chose, why, and what else would do.
+- **What a step needs is part of the plan**: a crafting table, a furnace and its fuel, and the tool a raw material needs, which is made first if there is none: the lowest tier that can do the job, never one of precious material on its own account.
+- **A storage block is only unpacked if it is already there.** The plan never makes a hay block to get wheat.
+- **Each raw material says where it comes from**: the source named for the item, or for its kind (wood, stone, ore, crops, animals). Without one it says so, and the bot takes the nearest natural supply or asks.
+- **It is honest.** What it cannot make or get is listed with the reason, the steps that wait on it are marked, and the rest is still planned. Old or changed storage counts are pointed out.
+
+Known gaps: furnace recipes and fuel values are a built-in table, since the game data has none. Only crafting and smelting are planned: no stonecutter, smithing (so no netherite gear), brewing, trading or loot. The game data gives one recipe for dyeing wool, so most coloured wool, and what is made of it, comes out as missing. Tool wear is not tracked beyond a warning when there is more digging than one tool lasts. Farming and hunting are "gather" steps that do not say how.
+
 ## Fitting out a room
 
 - **Measure** (`!surveyRoom`): the inside of the room the bot stands in: its size, floor and ceiling, doors and windows, what already stands there, and the free wall runs with their lengths.
