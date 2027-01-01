@@ -19,6 +19,8 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 - A second bot service for rehearsals with the real model, on the test servers, so that a rehearsal does not take the live bot off the owner's server. It needs its own name, folder and MindServer port, and the model serves one request at a time.
 - ViaProxy could sign the whisper command with a plugin (it has the account's chat session and signs chat already). Then the server could enforce signed chat again. Only the real server can test it.
 - The bot made up a detail on its first day ("just south of the base", with no base recorded). The prompt could say that an empty base book means no base is known yet.
+- Doors, left after the door work: iron trapdoors are not handled; double iron doors and slow redstone doors are untested; a button round a corner is pressed without checking it is in sight; diagonal, jump and drop moves still take a closed hand door for free space, so a follow can stick in one until the stuck helper opens it; `useDoor` on a hand door still walks forward blindly and has no in-world test.
+- When idle, the `door_closing` mode shuts every open door within 10 blocks, also one somebody left open on purpose. If the owner wants open doors left alone, limit it to doors the bot opened.
 - `!describeTemplate` with a `layer` prints the map whatever its width. Cap it, so a wide layer cannot flood a small model's context.
 - Sign text is captured into templates but has not been read from a real sign in an in-world test. It is not shown to the model, and should stay out of prompts unless treated as untrusted text.
 

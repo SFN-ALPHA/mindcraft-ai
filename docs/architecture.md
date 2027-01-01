@@ -115,7 +115,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
 | `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; lets a guest's turn go past one answer while a goal runs; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
 | `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
-| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them | `src/fork/base/guard.js` |
+| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them; walks and `useDoor` know iron doors | `src/fork/base/guard.js`, `src/fork/doors.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
 | `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/fork/access/service.js` |
 | `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename); marks a guest's entries, and gives a guest's prompt those alone | `src/fork/memory/service.js` (through `agent.memory`), `src/fork/access/service.js` (through `agent.access`) |
@@ -124,6 +124,12 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/fork/tick_end.js`, `src/fork/position_throttle.js` |
 
 Not every change outside `src/` has a marker. The full list of changed upstream files is `fork/deviations.json`.
+
+### Doors, and iron doors: `src/fork/doors.js`
+
+The pathfinder (its patch, `patches/`) opens on its way every door, fence gate and trapdoor a hand can open, wooden or copper. It knows them by name: the package's own list of interactable blocks is older than many of them. The `door_closing` mode shuts them behind the bot, and when idle shuts any left open within 10 blocks. A hand does not move an iron door, so `ironDoorMoves` teaches every pathfinder `Movements` that a step through one is possible only with a control on the side the bot comes from. A button or lever is looked for up to two blocks out and to either side of the door, only when a search meets an iron door. The path's step carries the control, and the patched pathfinder has `useControl` press it and wait for the door before walking on. A pressure plate in front of the door is planned by the patch itself.
+
+A control that did not open the door is left alone for a minute (a lever is put back). A lever that did is left switched, and the bot says so. Nothing is dug or placed for this, so a guest's errand may do it. Iron trapdoors are not handled. No walk digs an iron door; one with no control is a wall, and a walk that may dig can still dig round it.
 
 ### Prompt layout: `src/fork/prompt_layout.js`
 

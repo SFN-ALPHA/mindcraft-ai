@@ -1,9 +1,12 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
 import { keptByZone, walksOnly } from '../../fork/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
+import { controlFor, doorSides, ironDoorMoves } from '../../fork/doors.js'; // fork: iron doors and their buttons
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
+
+ironDoorMoves(pf.Movements); // fork: every walk knows iron doors
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -6095,11 +6098,9 @@ export async function useDoor(bot, door_pos=null) {
      * await skills.useDoor(bot, door);
      **/
     if (!door_pos) {
-        for (let door_type of ['oak_door', 'spruce_door', 'birch_door', 'jungle_door', 'acacia_door', 'dark_oak_door',
-                               'mangrove_door', 'cherry_door', 'bamboo_door', 'crimson_door', 'warped_door']) {
-            door_pos = world.getNearestBlock(bot, door_type, 16).position;
-            if (door_pos) break;
-        }
+        // fork: by name, so that copper, cherry and every other door is found, and the nearest of them
+        const doors = Object.keys(bot.registry.blocksByName).filter(name => name.endsWith('_door'));
+        door_pos = world.getNearestBlocks(bot, doors, 16, 1)[0]?.position;
     } else {
         door_pos = Vec3(door_pos.x, door_pos.y, door_pos.z);
     }
@@ -6107,6 +6108,9 @@ export async function useDoor(bot, door_pos=null) {
         log(bot, `Could not find a door to use.`);
         return false;
     }
+
+    // fork: an iron door is not opened and shut by hand, the walk through it works its button or lever
+    if (bot.blockAt(door_pos)?.name === 'iron_door') return await passIronDoor(bot, door_pos);
 
     bot.pathfinder.setGoal(new pf.goals.GoalNear(door_pos.x, door_pos.y, door_pos.z, 1));
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -6116,15 +6120,43 @@ export async function useDoor(bot, door_pos=null) {
     
     let door_block = bot.blockAt(door_pos);
     await bot.lookAt(door_pos);
-    if (!door_block._properties.open)
+    const was_open = door_block._properties.open; // fork: a door found open is left open
+    if (!was_open)
         await bot.activateBlock(door_block);
     
     bot.setControlState("forward", true);
     await new Promise((resolve) => setTimeout(resolve, 600));
     bot.setControlState("forward", false);
-    await bot.activateBlock(door_block);
+    if (!was_open) await bot.activateBlock(door_block);
 
     log(bot, `Used door at ${door_pos}.`);
+    return true;
+}
+
+// fork: to the front of an iron door and through it, breaking and placing nothing
+async function passIronDoor(bot, door_pos) {
+    let door = bot.blockAt(door_pos);
+    if (door.getProperties().half === 'upper') door = bot.blockAt(door.position.offset(0, -1, 0));
+    const { dir, near, far } = doorSides(door, bot.entity.position);
+    const plate = bot.blockAt(near)?.name.endsWith('_pressure_plate');
+    if (!plate && !controlFor(bot, door.position, dir)) {
+        log(bot, `The iron door at ${door.position} has no button, lever or pressure plate on this side, so it can not be opened.`);
+        return false;
+    }
+    const movements = new pf.Movements(bot);
+    movements.canDig = false;
+    movements.scafoldingBlocks = [];
+    movements.allow1by1towers = false;
+    bot.pathfinder.setMovements(movements);
+    try {
+        await bot.pathfinder.goto(new pf.goals.GoalBlock(near.x, near.y, near.z));
+        await bot.pathfinder.goto(new pf.goals.GoalBlock(far.x, far.y, far.z));
+    } catch (err) {
+        bot.pathfinder.setGoal(null);
+        log(bot, `Could not get through the iron door at ${door.position}: ${err.message}`);
+        return false;
+    }
+    log(bot, `Went through the iron door at ${door.position}.`);
     return true;
 }
 

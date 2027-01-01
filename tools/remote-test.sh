@@ -46,8 +46,8 @@ rsync -az --delete -e "${SSH[*]}" \
     --exclude .git --exclude node_modules --exclude 'bots/*/' --exclude sessions/ \
     "$root/" "$HOST:$dest/"
 
-# dependencies are installed once per lockfile and reused
-setup="cd '$dest' && { [ -d node_modules ] && cmp -s package-lock.json node_modules/.lock-used || { npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cp package-lock.json node_modules/.lock-used; }; }"
+# dependencies are installed once per lockfile and set of patches, and reused
+setup="cd '$dest' && { [ -d node_modules ] && cat package-lock.json patches/* | cmp -s - node_modules/.lock-used || { npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cat package-lock.json patches/* > node_modules/.lock-used; }; }"
 
 quote() { printf '%q ' "$@"; }
 # in-world runs share bot names and a port, so they take one lock and queue up behind each other
