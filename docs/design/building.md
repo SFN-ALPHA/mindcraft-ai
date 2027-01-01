@@ -49,3 +49,36 @@ The first try is not always right. Now and then the server judges a click by the
 ## Not covered
 
 Answered with "I can not place ... exactly yet": signs, banners, heads, rails, vines and lichen, scaffolding, redstone wire, tripwire, crops, fluids, bells, and any property the table above does not steer, such as a repeater's delay, a comparator's subtract mode, or more than one candle or snow layer.
+
+## Finding out what a repair takes
+
+Two queries, both in `src/fork/commands/build.js`, change nothing. They give the model the reference that a damaged build lacks; how the fit and the plan work is in [structures.md](structures.md).
+
+| Command | Takes | Answers |
+| --- | --- | --- |
+| `!identifyBuild` | a block on or in the building, or two corners (`x2`, `y2`, `z2`) | the template, how it is turned, its lowest corner, how much of it stands, the rival when it is close, and the words to give `!repairPlan`; at most 700 characters |
+| `!repairPlan` | template, turns (0 to 3), lowest corner | the summary of the plan: ground to fill, blocks to put back, what differs, then how to go on |
+| `!repairPlan` with `part` and `page` | `ground`, `place` or `replace` | 12 cells a page as `x y z entry`, in plan order, each ready for `!placeExact` |
+
+From a block, the box is the one `!studyBuild` would grow (`growBox`). A spot in a room or beside a wall counts as the nearest built block within 4. Damage can split a building, so when that box is smaller than the template found, or nothing fits in it, the wider box that a study looks at is tried too; its result counts only if it still holds the spot.
+
+The templates are the bot's own: imported from the game (`tools/import-structures.js`) or learnt with `!studyBuild`.
+
+In the cell lists, grass is listed as dirt, which is what can be carried; the upper half of a door and the head of a bed are left out, since they come with the other half; and a cell that says something is there needs `replace` true. The plan is made anew at every call, so placed cells drop out: after placing a page, ask for page 1 again.
+
+An example exchange:
+
+```
+owner:  that house got blown up, can you fix it?
+bot:    pointedAt  ->  Steve is looking at oak_planks at 104, 66, -210, 5 blocks away from them.
+        identifyBuild 104 66 -210
+           ->  This is vanilla_plains_small_house_1 turned half round at (101, 64, -214): 71% of it stands,
+               0 blocks contradict it. For what a repair takes, use repairPlan with name
+               "vanilla_plains_small_house_1", turns 2, x 101, y 64, z -214.
+        repairPlan vanilla_plains_small_house_1 2 101 64 -214
+           ->  ... First the ground, missing in 9 columns ... To put back: 18 oak planks, 4 oak log ...
+        (tells him what it takes)
+        repairPlan vanilla_plains_small_house_1 2 101 64 -214 ground
+           ->  101 63 -214 dirt ...
+        placeExact dirt 101 63 -214
+```

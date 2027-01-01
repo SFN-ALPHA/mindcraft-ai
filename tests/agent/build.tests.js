@@ -2,12 +2,17 @@
 // src/fork/build/placement.js; tests/unit/build_placement.test.js covers the choices without a game.
 
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+import { getCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
+import { templateDir } from '../../src/fork/templates/library.js';
 import { placeExact } from '../../src/fork/build/place.js';
 import { installGuard } from '../../src/fork/base/guard.js';
 import { parseEntry } from '../../src/fork/templates/template.js';
 import { sleep, waitFor } from './site.js';
 
 const SPOT = [6, 0, 6];
+const HOUSE = 'gametest_house';
 const FACINGS = ['north', 'south', 'east', 'west'];
 const ALL_WAYS = [...FACINGS, 'up', 'down'];
 const AROUND = [[5, 0, 6], [7, 0, 6], [6, 0, 5], [6, 0, 7]];
@@ -88,7 +93,96 @@ const facings = (name, list = FACINGS) => list.map(facing => `${name}[facing=${f
 
 const exact = (name, run) => ({ name: `exact: ${name}`, run });
 
+// a small house on ground of its own: the platform's smooth stone counts as built and would join it
+async function damagedHouse(world, run) {
+    const { at, command, fill, teleport, expectBlock } = world;
+    const set = async (x, y, z, block) => {
+        const pos = at(x, y, z);
+        await command(`/setblock ${pos.x} ${pos.y} ${pos.z} ${block}`);
+        await expectBlock(x, y, z, block.split('[')[0]);
+    };
+    await teleport(12, 2, 12);
+    await fill(0, 0, 0, 14, 0, 14, 'dirt');
+    await fill(0, 1, 0, 14, 1, 14, 'grass_block');
+    await teleport(12, 2, 12);
+    await fill(4, 1, 4, 9, 1, 8, 'cobblestone');
+    await fill(4, 2, 4, 9, 3, 8, 'oak_planks');
+    await fill(5, 2, 5, 8, 3, 7, 'air');
+    for (const [x, z] of [[4, 4], [9, 4], [4, 8], [9, 8]]) await fill(x, 2, z, x, 3, z, 'oak_log');
+    await set(6, 2, 8, 'oak_door[facing=north,half=lower]');
+    await set(6, 3, 8, 'oak_door[facing=north,half=upper]');
+    await fill(4, 4, 4, 9, 4, 8, 'spruce_planks');
+    await set(5, 2, 5, 'crafting_table');
+    const low = at(4, 1, 4), high = at(9, 4, 8);
+    await expectBlock(9, 4, 8, 'spruce_planks');
+    assert.match(run(`!captureTemplate("${HOUSE}", ${low.x}, ${low.y}, ${low.z}, ${high.x}, ${high.y}, ${high.z})`), /^Saved template/);
+
+    // a blast at the south east corner: wall, corner post, roof, floor and the ground under it
+    await fill(8, 2, 8, 9, 3, 8, 'air');
+    await fill(9, 2, 7, 9, 3, 7, 'air');
+    await fill(8, 4, 7, 9, 4, 8, 'air');
+    await fill(9, 0, 8, 9, 1, 8, 'air');
+    await expectBlock(9, 0, 8, 'air');
+}
+
+const cellsOf = (text) => text.split('\n').map(line => line.match(/^(-?\d+) (-?\d+) (-?\d+) (\S+)/)).filter(Boolean)
+    .map(([, x, y, z, entry]) => ({ position: { x: Number(x), y: Number(y), z: Number(z) }, entry }));
+
 export const tests = [
+    {
+        name: 'repair: a damaged house is identified from a wall block, its plan listed, and the cells place it again',
+        run: async (world) => {
+            const { bot, at } = world;
+            const agent = { name: bot.username, bot };
+            const run = (text) => {
+                const parsed = parseLegacyCommand(text);
+                assert.ok(!parsed.error, parsed.error);
+                return getCommand(parsed.commandName).perform(agent, ...parsed.args);
+            };
+            const remove = () => rmSync(path.join(templateDir(agent.name), `${HOUSE}.json`), { force: true });
+            remove();
+            try {
+                await damagedHouse(world, run);
+                const wall = at(4, 2, 6), low = at(4, 1, 4);
+                const found = run(`!identifyBuild(${wall.x}, ${wall.y}, ${wall.z})`);
+                console.log(found);
+                assert.match(found, new RegExp(`^This is ${HOUSE} as it is stored`));
+                const args = `name "${HOUSE}", turns 0, x ${low.x}, y ${low.y}, z ${low.z}`;
+                assert.ok(found.includes(args), `${found} should say ${args}`);
+
+                const call = `"${HOUSE}", 0, ${low.x}, ${low.y}, ${low.z}`;
+                const plan = run(`!repairPlan(${call})`);
+                console.log(plan);
+                assert.match(plan, /First the ground, missing in 1 columns/);
+                assert.match(plan, /To put back: .*oak planks/);
+                assert.match(plan, /To put back: .*oak log/);
+                assert.match(plan, /To put back: .*spruce planks/);
+                assert.match(plan, /To put back: .*cobblestone/);
+
+                await world.gamemode('survival');
+                for (const [item, count] of Object.entries({ dirt: 4, cobblestone: 4, oak_planks: 8, oak_log: 4, spruce_planks: 8 }))
+                    await world.give(item, count);
+                await world.teleport(11, 2, 10);
+                // as the model would: a page, place it, and ask for the first page again
+                for (const part of ['ground', 'place']) {
+                    for (let round = 0; round < 3; round++) {
+                        const listed = run(`!repairPlan(${call}, "${part}")`);
+                        const cells = cellsOf(listed);
+                        if (cells.length === 0) break;
+                        console.log(listed);
+                        for (const cell of cells) {
+                            const result = await placeExact(bot, cell.position, cell.entry);
+                            assert.ok(result.ok, result.sentence);
+                        }
+                    }
+                }
+                assert.match(run(`!repairPlan(${call})`), /Nothing needs repair/);
+            } finally {
+                remove();
+            }
+        }
+    },
+
     exact('stairs in 4 facings and 2 halves, on a floor and under a ceiling', async (world) => {
         await ready(world, { oak_stairs: 24 });
         await each(world, FACINGS.map(f => `oak_stairs[facing=${f},half=bottom]`));

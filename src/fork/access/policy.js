@@ -17,7 +17,7 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk'], { guest: true }),
+        '!compareTemplate', '!identifyBuild', '!repairPlan', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk'], { guest: true }),
     // moving and looking: over when the request is over
     ...group(['!stop', '!goTo', '!goToPlace', '!follow', '!moveAway', '!goToSurface', '!lookAt', '!viewChest',
         '!showVillagerTrades'], { guest: true, body: true }),

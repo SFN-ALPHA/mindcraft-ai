@@ -1,11 +1,184 @@
-// Commands for building by hand. An action: the bot may have to walk to within reach.
+// Commands for building by hand and for repair. Telling which template a build is and what its repair takes only reads
+// the world, so those two are queries. Placing is an action: the bot may have to walk to within reach.
 
 import * as skills from '../../agent/library/skills.js';
 import { placeExact } from '../build/place.js';
+import { describe, isReplaceable } from '../build/placement.js';
+import { growBox } from '../templates/analyse.js';
+import { identify } from '../templates/fit.js';
+import { listTemplates, loadTemplate } from '../templates/library.js';
+import { natureOf } from '../templates/natural.js';
+import { GRASSY, repairPlan } from '../templates/repair.js';
+import { parseEntry } from '../templates/template.js';
+import { blockReader, itemCheck, safely } from './templates.js';
 
 const coordinate = (axis) => ({ type: 'int', description: `${axis} coordinate of the cell` });
 
+export const MAX_IDENTIFY = 700;
+export const PAGE = 12;
+const NEAR_BUILT = 4; // how far from the spot given a block of the building is looked for
+const HELP = "Import the game's structures with tools/import-structures.js, or learn this build from an undamaged one with studyBuild.";
+
+const clip = (text, room) => text.length > room ? `${text.slice(0, room - 3)}...` : text;
+
+// a spot in a room, or on the ground beside a wall, stands for the nearest block someone built
+function builtNear(readBlock, spot) {
+    const built = (p) => {
+        const block = readBlock(p.x, p.y, p.z);
+        return !!block && natureOf(block.name) === 'built';
+    };
+    if (built(spot)) return spot;
+    const steps = [];
+    for (let x = -NEAR_BUILT; x <= NEAR_BUILT; x++)
+        for (let y = -NEAR_BUILT; y <= NEAR_BUILT; y++)
+            for (let z = -NEAR_BUILT; z <= NEAR_BUILT; z++) steps.push([x, y, z]);
+    steps.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    for (const [x, y, z] of steps) {
+        const p = { x: spot.x + x, y: spot.y + y, z: spot.z + z };
+        if (built(p)) return p;
+    }
+    return spot;
+}
+
+const covers = (box, { size }) => ['x', 'z'].every(a => box.max[a] - box.min[a] + 1 >= size[a]);
+const holds = ({ origin, size }, p) => ['x', 'y', 'z'].every(a => p[a] >= origin[a] - 1 && p[a] <= origin[a] + size[a]);
+
+// what learning a build would take in from that spot is tried first. Damage splits a building and shrinks that box,
+// so the wider look is tried as well, and counts only when what it finds still holds the spot
+function identifyAt(templates, readBlock, spot) {
+    const seed = builtNear(readBlock, spot);
+    const grown = growBox(readBlock, seed);
+    if (!grown.ok) return grown;
+    const first = identify(templates, readBlock, grown.box);
+    if (first.ok && covers(grown.box, first.matches[0])) return first;
+    const wide = identify(templates, readBlock, grown.look);
+    return wide.ok && holds(wide.matches[0], seed) ? wide : first;
+}
+
+const planArgs = ({ name, turns, origin }) => `name "${name}", turns ${turns}, x ${origin.x}, y ${origin.y}, z ${origin.z}`;
+
+function identification(result) {
+    const [best] = result.matches;
+    let tail = `For what a repair takes, use repairPlan with ${planArgs(best)}.`;
+    if (result.close) {
+        const rival = result.rivals.find(r => r.name !== best.name) ?? result.rivals[0];
+        tail = `${Math.round(best.share * 100)}% of the first stands. Once that is settled, use repairPlan with ` +
+            `${planArgs(best)} for the first, or ${planArgs(rival)} for the second.`;
+    }
+    return `${clip(result.text, MAX_IDENTIFY - tail.length - 1)} ${tail}`;
+}
+
+// the other half of a door or a bed comes with the first, so it is no cell of its own
+function comesWith(cell, cells) {
+    const { name, properties } = parseEntry(cell.entry);
+    if (properties.half !== 'upper' && properties.part !== 'head') return false;
+    return cells.some(other => {
+        const partner = parseEntry(other.entry);
+        if (partner.name !== name) return false;
+        const away = Math.abs(other.x - cell.x) + Math.abs(other.z - cell.z);
+        return properties.part === 'head'
+            ? partner.properties.part === 'foot' && other.y === cell.y && away === 1
+            : partner.properties.half === 'lower' && other.y === cell.y - 1 && away === 0;
+    });
+}
+
+const exact = (entry) => {
+    const { name, properties } = parseEntry(entry);
+    return describe(name, properties);
+};
+const at = (cell) => `${cell.x} ${cell.y} ${cell.z}`;
+
+const PARTS = {
+    ground: {
+        title: 'Ground to fill, before anything else',
+        // grass grows onto dirt by itself and can hardly be carried
+        lines: (plan) => plan.ground.cells.map(c => `${at(c)} ${GRASSY.includes(c.entry) ? 'dirt' : c.entry}`),
+    },
+    place: {
+        title: 'Blocks to put back, in this order, after the ground',
+        lines: (plan) => plan.place.filter(c => !comesWith(c, plan.place)).map(c => `${at(c)} ${exact(c.entry)}` +
+            (c.clear && !isReplaceable(c.clear) ? ` (${c.clear} is there: replace true)` : '')),
+    },
+    replace: {
+        title: "Blocks that differ, change them only with the owner's word (replace true)",
+        lines: (plan) => plan.replace.map(c => `${at(c)} ${exact(c.entry)} (now ${c.found})`),
+    },
+};
+
+// the plan is made anew at every call, so placed cells drop out and the pages move up
+function cellPage(plan, part, page) {
+    const { title, lines } = PARTS[part];
+    const all = lines(plan);
+    if (all.length === 0) return `The plan has no cells under ${part}.`;
+    const pages = Math.ceil(all.length / PAGE);
+    if (page > pages) return `There ${pages === 1 ? 'is only 1 page' : `are only ${pages} pages`} of ${part}.`;
+    const text = [`${title}. Page ${page} of ${pages}, ${all.length} cells, each for placeExact:`,
+        ...all.slice((page - 1) * PAGE, page * PAGE)];
+    const more = all.length - page * PAGE;
+    if (more > 0) text.push(`${more} more, ask for page ${page + 1} to read on; once you have placed these, ask for page 1 again.`);
+    return text.join('\n');
+}
+
+const corner = (axis) => ({ type: 'int', description: `${axis} coordinate of the opposite corner, only for a box`, optional: true });
+const lowest = (axis) => ({ type: 'int', description: `${axis} coordinate of the lowest corner, as identifyBuild said` });
+
 export const buildCommands = [
+    {
+        name: '!identifyBuild',
+        description: 'Find out which of your templates a building is, even a damaged one: how it is turned, where it stands and how much of it is left. Use it before repairing or rebuilding, with a block of the building (pointedAt gives it), or with two corners of a box around it.',
+        params: {
+            'x': { type: 'int', description: 'x coordinate of a block on or in the building, or of one corner of a box' },
+            'y': { type: 'int', description: 'y coordinate of it' },
+            'z': { type: 'int', description: 'z coordinate of it' },
+            'x2': corner('x'), 'y2': corner('y'), 'z2': corner('z'),
+        },
+        perform: safely('identify the build', function (agent, x, y, z, x2, y2, z2) {
+            const given = [x2, y2, z2].filter(v => v !== undefined).length;
+            if (![x, y, z].every(Number.isInteger) || (given > 0 && ![x2, y2, z2].every(Number.isInteger)))
+                return 'Give a block of the building as whole numbers x, y and z, and for a box x2, y2 and z2 as well.';
+            // a damaged file must not hide the others
+            const templates = listTemplates(agent.name).filter(t => !t.error).map(t => loadTemplate(agent.name, t.name));
+            if (templates.length === 0) return `There are no templates to compare with. ${HELP}`;
+
+            const readBlock = blockReader(agent.bot);
+            const result = given === 0
+                ? identifyAt(templates, readBlock, { x, y, z })
+                : identify(templates, readBlock, {
+                    min: { x: Math.min(x, x2), y: Math.min(y, y2), z: Math.min(z, z2) },
+                    max: { x: Math.max(x, x2), y: Math.max(y, y2), z: Math.max(z, z2) },
+                });
+            if (result.ok) return identification(result);
+            // another template only helps when these were compared and none fitted, not when the spot or box was no good
+            if (!result.error.startsWith('None of')) return result.error;
+            return `${clip(result.error, MAX_IDENTIFY - HELP.length - 1)} ${HELP}`;
+        })
+    },
+    {
+        name: '!repairPlan',
+        description: 'List what it takes to make a building match a template again: the ground to fill, the blocks to put back, the materials and what differs. Give it what identifyBuild said. It changes nothing.',
+        params: {
+            'name': { type: 'string', description: 'the name of the template' },
+            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild said', domain: [0, 3, '[]'] },
+            'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
+            'part': { type: 'string', description: 'ground, place or replace to list its cells; leave out for the summary', optional: true },
+            'page': { type: 'int', description: 'which page of the cells', optional: true, default: 1 },
+        },
+        perform: safely('plan the repair', function (agent, name, turns, x, y, z, part, page = 1) {
+            if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
+            if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
+            const listed = part === undefined ? undefined : String(part).trim().toLowerCase();
+            if (listed !== undefined && !Object.hasOwn(PARTS, listed)) return `part is ground, place or replace, not "${part}".`;
+            if (!Number.isInteger(page) || page < 1) return `page is a whole number from 1, not ${page}.`;
+
+            const template = loadTemplate(agent.name, name);
+            const plan = repairPlan(template, { turns, origin: { x, y, z } }, blockReader(agent.bot),
+                { itemExists: itemCheck(agent.bot) });
+            if (!plan.ok) return plan.error;
+            if (listed !== undefined) return cellPage(plan, listed, page);
+            if (plan.ground.cells.length === 0 && plan.place.length === 0) return plan.text;
+            return `${plan.text}\nPlace the cells with placeExact, ground first: repairPlan with part "ground", then "place", lists them.`;
+        })
+    },
     {
         name: '!placeExact',
         description: 'Place one block turned exactly as wanted and check it, like a stair facing east or a door with its hinge on the left. Use it to place one block when the way it is turned matters; for plain blocks placeHere is enough.',

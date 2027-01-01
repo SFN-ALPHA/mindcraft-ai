@@ -18,7 +18,8 @@ test('every registered command is classified', () => {
 });
 
 test('a guest gets chores, items and information', () => {
-    for (const command of ['!stats', '!inventory', '!listTemplates', '!describeTemplate', '!compareTemplate', '!baseInfo',
+    for (const command of ['!stats', '!inventory', '!listTemplates', '!describeTemplate', '!compareTemplate', '!identifyBuild',
+        '!repairPlan', '!baseInfo',
         '!goToPlace', '!whoCanTalk', '!craftRecipe', '!smeltItem', '!consume', '!putInChest', '!equip', '!follow', '!stop'])
         assert.equal(guest(command), undefined, command);
 });

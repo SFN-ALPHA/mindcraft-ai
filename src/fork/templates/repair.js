@@ -18,7 +18,7 @@ const MAX_KINDS = 8;
 const ATTACHED = /(_door|trapdoor|_bed|torch|_carpet|rail|_sign|_button|_pressure_plate|_banner|_head|_skull|_sapling)$|(^|soul_|copper_)lantern$|^(ladder|lever|bell|vine|glow_lichen|redstone_wire|repeater|comparator|tripwire|tripwire_hook|flower_pot|snow)$|^potted_/;
 // what stands by itself but joins its neighbours, placed after them
 const JOINING = /(_fence|_fence_gate|_wall|_pane|_bars)$/;
-const GRASSY = ['grass_block', 'podzol', 'mycelium', 'dirt_path'];
+export const GRASSY = ['grass_block', 'podzol', 'mycelium', 'dirt_path'];
 const GROUND = ['soil', 'loose', 'rock'];
 const DOOR_SIDES = { north: 'south', south: 'north', east: 'west', west: 'east' };
 
