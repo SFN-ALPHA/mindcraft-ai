@@ -30,13 +30,14 @@ const answerIn = (content) => content.includes('<think>') && !content.includes('
 /**
  * @param {Object} openai - the client.
  * @param {Object} pack - the request as the backend made it; the level's fields are laid over it.
- * @param {Object} options - levels: the fields of each; level; signal; onThought for each piece of thinking.
+ * @param {Object} options - levels: the fields of each; level; signal; onThought for each piece of thinking;
+ *     override: fields laid over the level's.
  * @returns {Promise<{content: string, level: string, spent: boolean, aborted: boolean}>} spent: the tokens allowed
  *     ran out with no answer, twice.
  */
-export async function requestAtLevel(openai, pack, { levels, level, signal, onThought }) {
+export async function requestAtLevel(openai, pack, { levels, level, signal, onThought, override }) {
     for (let attempt = 0; ; attempt++) {
-        const answer = await streamAnswer(openai, { ...pack, ...levels[level] }, signal, onThought);
+        const answer = await streamAnswer(openai, { ...pack, ...levels[level], ...override }, signal, onThought);
         if (answer.aborted) return { content: '', level, spent: false, aborted: true };
         const cut = answer.finish === 'length';
         const content = cut ? answerIn(answer.content) : answer.content;

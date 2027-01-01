@@ -39,6 +39,17 @@ The request fields of each are in the profile, so they can be tuned without code
 
 A newer question, `!stop`, `!endGoal` or `!stfu` closes the request that is running, which frees the model's single slot.
 
+## Keeping the model loaded
+
+The model is held loaded while an owner is in the game, and only then: the model host unloads it after 600 s without a request, and the first answer after that took 29 s (measured 2027-01-01). The code is `warm.js`.
+
+- `keep_warm_seconds` is the quiet time, counted from the end of the last model request, after which a ping is sent. 0, the default, is off; Jarvis has 480.
+- A ping is sent only if an owner is in the game (a guest does not count), no model call is in flight and the bot is connected. An owner who joins after a quiet spell gets one at once.
+- A ping is the last conversation request's system prompt and turns, so the server keeps the cache the next turn needs, plus a request for a single dot, at `quick` with `max_tokens: 2`. Before the first conversation it is the system prompt alone, if the profile has `conversing_context`, and nothing otherwise.
+- The answer is thrown away. Nothing is said, remembered or logged as a conversation.
+- Any real request closes a ping that is in flight. A failed ping is logged and the next comes a full interval later.
+- The 2-token limit relies on the `lmstudio` backend, the one that hands its request to the levels.
+
 ## Commands
 
 The owner's only: `!think(about)`, `!thoughts` (the newest 10), `!thought(number)` (up to 3000 characters). The newest 30 thoughts are kept in `bots/<name>/thoughts/<world>.json`.

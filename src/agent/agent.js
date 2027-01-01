@@ -140,6 +140,7 @@ export class Agent {
               
                 this._setupEventHandlers(save_data, init_message, note);
                 this.startEvents();
+                this.prompter.thinking.warm.watch(this.bot); // fork: the model is held loaded while an owner is online
               
                 await new Promise((resolve) => setTimeout(resolve, 10000));
 

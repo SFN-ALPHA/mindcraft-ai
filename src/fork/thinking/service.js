@@ -6,6 +6,7 @@ import { asksSpeed, depthFor, failed } from './depth.js';
 import { Notes } from './notes.js';
 import { requestAtLevel } from './request.js';
 import { clip, clipThought, firstSentence, plain, splitSay } from './text.js';
+import { Warm } from './warm.js';
 
 const STILL_LINES = 5;
 // what the backend answers when a request fails
@@ -23,7 +24,7 @@ const DEFAULTS = {
         deep: { reasoning_effort: 'high', thinking_budget_tokens: 4000, max_tokens: 8000 },
         deepest: { reasoning_effort: 'xhigh', thinking_budget_tokens: 12000, max_tokens: 18000 },
     },
-    purposes: { conversation: 'normal', coding: 'deep', memory: 'normal', summary: 'quick' },
+    purposes: { conversation: 'normal', coding: 'deep', memory: 'normal', summary: 'quick', warm: 'quick' },
     say: {
         start: ['Let me think about that.'],
         long: ['One moment, still thinking.'],
@@ -34,6 +35,7 @@ const DEFAULTS = {
     still_every_seconds: 40,
     chat_chars: 300,
     share_thoughts: true,
+    keep_warm_seconds: 0, // off
 };
 
 /** The profile's thinking block with the defaults filling its gaps, or null with none. */
@@ -78,6 +80,8 @@ export class Thinking {
         this.latest = new Map(); // by speaker, the turn being answered
         this.running = new Set();
         this.conversation = null; // the latest conversation call, which may not have been sent yet
+        this.sent = null; // {prompt, turns} of the latest conversation request
+        this.warm = new Warm(this);
     }
 
     get on() {
@@ -103,6 +107,7 @@ export class Thinking {
 
     call(purpose, turn = currentTurn()) {
         if (!this.on) return OFF_CALL;
+        if (purpose !== 'warm') this.warm.giveWay();
         const call = new Call(this, purpose, turn);
         if (purpose === 'conversation') {
             // the newer question's answer is the one that is read, and the older one holds the only slot
@@ -127,6 +132,7 @@ class Call {
         this.turn = turn;
         this.controller = new AbortController();
         this.thought = '';
+        this.override = null; // request fields laid over the level's, for this call only
         const { level, why } = depthFor({
             purpose, who: turn?.who ?? 'nobody', words: turn?.words, after: turn?.after,
             asked: turn?.asked, asks: turn?.asks, failures: turn?.failures,
@@ -162,6 +168,7 @@ class Call {
         if (this.aborted) return '';
         const { thinking, turn } = this;
         if (sent && turn) turn.sent = sent;
+        if (sent && this.purpose === 'conversation') thinking.sent = sent;
         const started = thinking.now();
         const quiet = turn?.hold(this);
         thinking.running.add(this);
@@ -172,9 +179,13 @@ class Call {
         } finally {
             quiet?.();
             thinking.running.delete(this);
-            thinking.log.log(`Thinking: ${this.purpose} at ${this.level} (${this.why}), `
-                + `${((thinking.now() - started) / 1000).toFixed(1)} s, ${this.thought.length} characters of thought, `
-                + `${this.aborted ? 'aborted' : `${String(answer ?? '').length} of answer`}`);
+            thinking.warm.ended();
+            // a keep-alive writes its own line
+            if (this.purpose !== 'warm') {
+                thinking.log.log(`Thinking: ${this.purpose} at ${this.level} (${this.why}), `
+                    + `${((thinking.now() - started) / 1000).toFixed(1)} s, ${this.thought.length} characters of thought, `
+                    + `${this.aborted ? 'aborted' : `${String(answer ?? '').length} of answer`}`);
+            }
         }
     }
 
@@ -182,7 +193,7 @@ class Call {
     async complete(openai, pack) {
         const { levels, say } = this.thinking.config;
         const answer = await requestAtLevel(openai, pack, {
-            levels, level: this.level, signal: this.controller.signal,
+            levels, level: this.level, signal: this.controller.signal, override: this.override,
             onThought: piece => { this.thought += piece; },
         });
         this.level = answer.level;
