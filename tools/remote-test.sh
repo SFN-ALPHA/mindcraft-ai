@@ -46,19 +46,26 @@ rsync -az --delete -e "${SSH[*]}" \
     --exclude .git --exclude node_modules --exclude 'bots/*/' --exclude sessions/ \
     "$root/" "$HOST:$dest/"
 
+# The live bot shares the container, so a test run must not starve it: everything here runs at low priority, one
+# install at a time, and at most two test runs at once beside the one in-world run. Five checkouts testing together once left the container
+# unable to answer at all.
+low="nice -n 15"
 # dependencies are installed once per lockfile and set of patches, and reused
-setup="cd '$dest' && { [ -d node_modules ] && cat package-lock.json patches/* | cmp -s - node_modules/.lock-used || { npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cat package-lock.json patches/* > node_modules/.lock-used; }; }"
+setup="cd '$dest' && { [ -d node_modules ] && cat package-lock.json patches/* | cmp -s - node_modules/.lock-used || { flock /tmp/mindcraft-npm-ci.lock $low npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cat package-lock.json patches/* > node_modules/.lock-used; }; }"
+# one of two places: the first that is free, or the first when both are taken
+slot='exec 8>/tmp/mindcraft-tests-1.lock; flock -n 8 || { exec 8>/tmp/mindcraft-tests-2.lock; flock -n 8 || { exec 8>/tmp/mindcraft-tests-1.lock; flock 8; }; }'
 
 quote() { printf '%q ' "$@"; }
-# in-world runs share bot names and a port, so they take one lock and queue up behind each other
+# in-world runs share bot names and a port, so they take one lock and queue up behind each other. That is their
+# limit: they take no place, or a run waiting for the world would keep one from the unit tests
 in_world="flock /tmp/mindcraft-in-world.lock"
 case "$mode" in
     unit)   cmd="npm test" ;;
     lint)   cmd="npx eslint $(quote "$@")" ;;
-    agent)  cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
+    agent)  slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
     # behind the bridge the bot must be told its version: auto-detect sees the server's 26.4, which it has no data for.
-    bridge) cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
+    bridge) slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
     run)    cmd="$(quote "$@")" ;;
     *)      echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
-"${SSH[@]}" "$HOST" "$setup && $cmd"
+"${SSH[@]}" "$HOST" "$setup && { $slot; } && $low $cmd"
