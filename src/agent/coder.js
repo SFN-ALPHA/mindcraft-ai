@@ -5,6 +5,7 @@ import { makeCompartment, lockdown } from './library/lockdown.js';
 import { makeSandbox } from './library/sandbox.js';
 import {ESLint, Linter} from "eslint";
 import { parseCommandBlock } from './commands/index.js';
+import { newCheck, afterRun, afterError, finalSummary } from '../fork/code_check.js'; // fork: the bot checks its work
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -114,6 +115,7 @@ export class Coder {
 
         let code = null;
         let no_code_failures = 0;
+        let check = newCheck(); // fork: what the programs found when they read their results back
         for (let i=0; i<MAX_ATTEMPTS; i++) {
             if (this.agent.bot.interrupt_code)
                 return null;
@@ -143,7 +145,7 @@ export class Coder {
                 }
                 if (no_code_failures >= MAX_NO_CODE) {
                     console.warn("Action failed, agent would not write code.");
-                    return 'Action failed, agent would not write code.';
+                    return finalSummary(check, 'Action failed, agent would not write code.'); // fork: keep what already ran
                 }
                 continue; // using newAction again continues the loop
             }
@@ -152,7 +154,7 @@ export class Coder {
 
                 if (no_code_failures >= MAX_NO_CODE) {
                     console.warn("Action failed, agent would not write code.");
-                    return 'Action failed, agent would not write code.';
+                    return finalSummary(check, 'Action failed, agent would not write code.'); // fork: keep what already ran
                 }
                 messages.push({
                     role: 'system', 
@@ -194,9 +196,18 @@ export class Coder {
                 console.log('Executing code...');
                 await executionModule.main();
 
+                const raw_output = String(this.agent.bot.output ?? ''); // fork: taken before the summary clears it
                 const code_output = this.agent.actions.getBotOutputSummary();
                 const summary = "Agent wrote this code: \n```" + this._sanitizeCode(code) + "```\nCode Output:\n" + code_output;
-                return summary;
+                // fork: a program that failed its check, or made none, is not the end of it
+                if (this.agent.bot.interrupt_code)
+                    return summary;
+                const step = afterRun(check, summary, raw_output, code_output);
+                check = step.check;
+                if (!step.message)
+                    return finalSummary(check);
+                messages.push({ role: 'assistant', content: res });
+                messages.push({ role: 'system', content: step.message });
             } catch (e) {
                 if (this.agent.bot.interrupt_code)
                     return null;
@@ -205,7 +216,9 @@ export class Coder {
                 console.warn('Generated code threw error: ' + e.toString());
                 console.warn('trying again...');
 
+                const raw_output = String(this.agent.bot.output ?? ''); // fork: as above
                 const code_output = this.agent.actions.getBotOutputSummary();
+                check = afterError(check, "Agent wrote this code: \n```" + this._sanitizeCode(code) + "```\nCode Output:\n" + code_output + `\nCODE EXECUTION THREW ERROR: ${e.toString()}`, raw_output); // fork: it ran too
 
                 messages.push({
                     role: 'assistant',
@@ -217,7 +230,7 @@ export class Coder {
                 });
             }
         }
-        return `Code generation failed after ${MAX_ATTEMPTS} attempts.`;
+        return finalSummary(check, `Code generation failed after ${MAX_ATTEMPTS} attempts.`); // fork: with what ran
     }
     
     async  _lintCode(code) {

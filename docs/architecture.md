@@ -102,7 +102,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 
 ### Other sources of behaviour
 
-- **Generated code.** With `allow_insecure_coding` on, `!newAction` has `src/agent/coder.js` ask the model for JavaScript, lint it and run it in a sandbox (`src/agent/library/sandbox.js`, with `lockdown.js` and `membrane.js` beside it), with up to five attempts. The code is kept under `action-code/`.
+- **Generated code.** With `allow_insecure_coding` on, `!newAction` has `src/agent/coder.js` ask the model for JavaScript, lint it and run it in a sandbox (`src/agent/library/sandbox.js`, with `lockdown.js` and `membrane.js` beside it), with up to five attempts. The code is kept under `action-code/`. A program that ran must log `CHECK PASSED:` or `CHECK FAILED:` after reading its result back: a failed check is another attempt, and a missing one is asked for once (`src/fork/code_check.js`). What the conversing model is told carries the output of every program that ran, and says so when the check failed or was never made.
 - **Self-prompter.** `!goal` starts a loop in `src/agent/self_prompter.js` that keeps prompting the model with the goal. It stops after three replies in a row without a command.
 - **Modes.** `src/agent/modes.js` holds behaviours that run without the model (self-preservation, self-defence, collecting items and others), checked about every 300 ms; some interrupt a running action. Faster reflexes are in `src/agent/reflexes.js`. What they did reaches the model as a behaviour log with the next message.
 
@@ -114,6 +114,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | --- | --- | --- |
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
 | `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; lets a guest's turn go past one answer while a goal runs; leaves weapon names out of death messages | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js` |
+| `src/agent/coder.js` | Holds a program that ran to checking its result, and reports every program that ran | `src/fork/code_check.js` |
 | `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
 | `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them; walks and `useDoor` know iron doors | `src/fork/base/guard.js`, `src/fork/doors.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |

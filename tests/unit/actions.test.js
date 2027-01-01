@@ -133,7 +133,7 @@ agentTest('a new action does not wait for the model to finish writing code', asy
     // the model takes longer to write code than this test waits. In play it takes longer than the 10 seconds an
     // action gets to stop in, which got the agent killed
     let asked = 0;
-    agent.prompter.promptCoding = async () => { asked++; await sleep(2500); return '```log(bot, "written " + ' + asked + ');```'; };
+    agent.prompter.promptCoding = async () => { asked++; await sleep(2500); return '```log(bot, "CHECK PASSED: written " + ' + asked + ');```'; };
     let first = 'unset';
     const writing = agent.actions.runAction('action:newAction', async () => { first = await agent.coder.generateCode(agent.history); });
     await sleep(500);
