@@ -46,12 +46,32 @@ rsync -az --delete -e "${SSH[*]}" \
     --exclude .git --exclude node_modules --exclude 'bots/*/' --exclude sessions/ \
     "$root/" "$HOST:$dest/"
 
-# The live bot shares the container, so a test run must not starve it: everything here runs at low priority, one
-# install at a time, and at most two test runs at once beside the one in-world run. Five checkouts testing together once left the container
+# The live bot shares the container, so a test run must not starve it: everything here runs at low priority, and at
+# most two test runs at once beside the one in-world run. Five checkouts testing together once left the container
 # unable to answer at all.
 low="nice -n 15"
-# dependencies are installed once per lockfile and set of patches, and reused
-setup="cd '$dest' && { [ -d node_modules ] && cat package-lock.json patches/* | cmp -s - node_modules/.lock-used || { flock /tmp/mindcraft-npm-ci.lock $low npm ci --no-audit --no-fund >/tmp/npm-ci-$name.log 2>&1 && cat package-lock.json patches/* > node_modules/.lock-used; }; }"
+# Dependencies are installed once per lockfile and set of patches, then shared: a new checkout gets hard links to the
+# installed files, which takes a second and no memory. A full install takes nearly 2 GiB, and one per checkout of
+# several coders is what ran the container out.
+"${SSH[@]}" "$HOST" "cd '$dest' && bash -s" <<'SETUP'
+set -e
+used() { cat package-lock.json patches/*; }
+[ -d node_modules ] && used | cmp -s - node_modules/.lock-used && exit 0
+cache="/opt/mindcraft-dev/node_modules-cache/$(used | sha256sum | cut -c1-16)"
+exec 9>/tmp/mindcraft-npm-ci.lock
+flock 9
+rm -rf node_modules
+if [ -d "$cache" ]; then
+    cp -al "$cache" node_modules
+else
+    nice -n 15 npm ci --no-audit --no-fund >"/tmp/npm-ci-$(basename "$PWD").log" 2>&1
+    used > node_modules/.lock-used
+    mkdir -p "$(dirname "$cache")"
+    cp -al node_modules "$cache.new.$$"
+    mv "$cache.new.$$" "$cache"
+fi
+SETUP
+
 # one of two places: the first that is free, or the first when both are taken
 slot='exec 8>/tmp/mindcraft-tests-1.lock; flock -n 8 || { exec 8>/tmp/mindcraft-tests-2.lock; flock -n 8 || { exec 8>/tmp/mindcraft-tests-1.lock; flock 8; }; }'
 
@@ -68,4 +88,4 @@ case "$mode" in
     run)    cmd="$(quote "$@")" ;;
     *)      echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
-"${SSH[@]}" "$HOST" "$setup && { $slot; } && $low $cmd"
+"${SSH[@]}" "$HOST" "cd '$dest' && { $slot; } && $low $cmd"
