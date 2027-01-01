@@ -107,3 +107,21 @@ test('the template commands are queries, are documented, and answer with a sente
     assert.match(run('deleteTemplate', 'hut'), /Deleted/);
     assert.match(run('deleteTemplate', 'hut'), /Could not delete the template: There is no template called hut/);
 });
+
+test('many templates are listed by group, and a word picks the ones to list', async () => {
+    const { listText } = await import('../../src/fork/commands/templates.js');
+    const one = (name) => ({ name, size: { x: 5, y: 4, z: 5 }, blocks: 60, at: '2027-01-01' });
+    const few = [one('hut'), one('barn')];
+    assert.match(listText(few), /^TEMPLATES\n- hut: 5 x 4 x 5, 60 blocks.*\n- barn/);
+    const many = [...few, ...Array.from({ length: 30 }, (_, i) => one(`vanilla_village_plains_house_${i}`)),
+        ...Array.from({ length: 3 }, (_, i) => one(`vanilla_village_desert_pen_${i}`))];
+    const listed = listText(many);
+    assert.match(listed, /^TEMPLATES \(35, too many to list each\)/);
+    assert.match(listed, /\n- hut: /);
+    assert.match(listed, /\n- vanilla_village_plains\.\.\.: 30 templates/);
+    assert.match(listed, /\n- vanilla_village_desert_pen_2: /);
+    assert.ok(listed.length < 900, `${listed.length} characters`);
+    assert.match(listText(many, 'Desert'), /^TEMPLATES\n- vanilla_village_desert_pen_0/);
+    assert.equal(listText(many, 'castle'), 'No template has "castle" in its name.');
+    assert.match(listText([]), /no templates yet/);
+});

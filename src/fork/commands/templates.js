@@ -45,6 +45,36 @@ export function savedSummary(saved) {
     return res;
 }
 
+// more names than this are not listed one by one: the game's own structures come by the hundred
+const MAX_LISTED = 20;
+// the least a group has to hold to be told as a group
+const MIN_GROUP = 5;
+
+/**
+ * The answer of listTemplates for what the library lists, all of it or the names that hold a word. Too many to list
+ * are told by group, a group being the templates that share the first three words of their name.
+ */
+export function listText(templates, word = '') {
+    const wanted = String(word ?? '').trim().toLowerCase();
+    const shown = wanted ? templates.filter(t => t.name.includes(wanted)) : templates;
+    if (shown.length === 0)
+        return wanted ? `No template has "${wanted}" in its name.` : 'There are no templates yet. captureTemplate makes one.';
+    const line = (t) => t.error
+        ? `\n- ${t.name}: unreadable. ${t.error}`
+        : `\n- ${t.name}: ${t.size.x} x ${t.size.y} x ${t.size.z}, ${t.blocks} blocks, captured ${t.at}`;
+    if (shown.length <= MAX_LISTED) return 'TEMPLATES' + shown.map(line).join('');
+    const groups = new Map();
+    for (const t of shown) {
+        const key = t.name.split('_').slice(0, 3).join('_');
+        groups.set(key, [...groups.get(key) ?? [], t]);
+    }
+    let text = `TEMPLATES (${shown.length}, too many to list each)`;
+    for (const [key, members] of groups) {
+        text += members.length < MIN_GROUP ? members.map(line).join('') : `\n- ${key}...: ${members.length} templates`;
+    }
+    return `${text}\nGive a word to list the ones whose name holds it, like listTemplates("${[...groups.keys()][0].split('_').pop()}").`;
+}
+
 const nameParam = { type: 'string', description: 'the name of the template' };
 
 export const templateCommands = [
@@ -70,13 +100,12 @@ export const templateCommands = [
     },
     {
         name: "!listTemplates",
-        description: "List the templates of builds you have remembered. Use it to find a template's name.",
-        perform: safely('list the templates', function (agent) {
-            const templates = listTemplates(agent.name);
-            if (templates.length === 0) return 'There are no templates yet. captureTemplate makes one.';
-            return 'TEMPLATES' + templates.map(t => t.error
-                ? `\n- ${t.name}: unreadable. ${t.error}`
-                : `\n- ${t.name}: ${t.size.x} x ${t.size.y} x ${t.size.z}, ${t.blocks} blocks, captured ${t.at}`).join('');
+        description: "List the templates of builds you have remembered. Use it to find a template's name. With many templates it lists groups: give a word to see the templates whose name holds it.",
+        params: {
+            'word': { type: 'string', description: 'only templates whose name holds this, like "desert" or "house"', optional: true, default: '' }
+        },
+        perform: safely('list the templates', function (agent, word) {
+            return listText(listTemplates(agent.name), word);
         })
     },
     {
