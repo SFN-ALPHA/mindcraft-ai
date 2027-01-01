@@ -11,7 +11,7 @@ import { createEmbedder } from './embedder.js';
 import { fillMissingEmbeddings } from './embed_fill.js';
 import { formatRecall, recallQuery } from './recall.js';
 
-const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+export const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const COORDINATES = /^(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)$/;
 const DAY = 24 * 60 * 60 * 1000;
 const EMBED_BUDGET_MS = 1500;

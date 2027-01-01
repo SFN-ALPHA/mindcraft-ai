@@ -173,6 +173,11 @@ export class Prompter {
             let self_prompt = !this.agent.self_prompter.isStopped() ? `YOUR CURRENT ASSIGNED GOAL: "${this.agent.self_prompter.prompt}"\n` : '';
             prompt = prompt.replaceAll('$SELF_PROMPT', self_prompt);
         }
+        // fork: the base book. After the upstream placeholders, so that nothing in a rule is taken for one
+        if (prompt.includes('$BASE')) {
+            const base = this.agent.base?.digest(600) ?? '';
+            prompt = prompt.replaceAll('$BASE', () => base);
+        }
         // fork: long-term memory. Last, so that nothing in a saved note is taken for a placeholder
         if (prompt.includes('$RECALL')) {
             const recall = await this.agent.memory?.recallFor(messages) ?? '';

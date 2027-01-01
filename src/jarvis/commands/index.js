@@ -2,5 +2,6 @@
 
 import { templateCommands } from './templates.js';
 import { memoryCommands } from './memory.js';
+import { baseCommands } from './base.js';
 
-export const forkCommands = [...templateCommands, ...memoryCommands];
+export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands];

@@ -15,6 +15,7 @@ import settings from './settings.js';
 import { speak } from './speak.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { AgentMemory } from '../jarvis/memory/service.js'; // fork: long-term memory
+import { BaseBook } from '../jarvis/base/book.js'; // fork: the base book
 
 export class Agent {
     /**
@@ -57,6 +58,7 @@ export class Agent {
         }
         
         this.memory = await AgentMemory.start(this); // fork: long-term memory
+        this.base = BaseBook.open(this); // fork: the base book: places, zones and standing rules
         this.history = new History(this);
         this.coder = new Coder(this);
         this.self_prompter = new SelfPrompter(this);
