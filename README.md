@@ -34,6 +34,9 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 | **Gets through doors** | Opens and shuts every door, gate and trapdoor on its way, and works an iron door by its button, lever or plate. |
 | **Checks its own programs** | Where you let it write code, each program must verify its result in the world and report pass or fail. |
 | **Records builds** | Captures a structure as a template, then describes it or compares it with the world to show what changed. |
+| **Learns a build with you** | Point at it and it tells the build from its surroundings, asks about what is unclear ("the oak beside the east wall: part of it?"), reads the result back and saves on your yes. |
+| **Thinks as hard as the task needs** | Briefly for chores, deeply for plans. It says "Let me think about that" when it takes long, keeps a long plan in its notes while the chat gets the short version, and drops a thought when you say stop. |
+| **Works where you allow** | Inside protected ground you can open an area for felling, mining or building, and name where materials come from ("wood from the east forest"). It can be asked what it may do at any spot. |
 | **Deploys without Docker** | Install, deploy and one-command rollback for a plain Linux container under systemd. |
 
 ### In progress
@@ -41,10 +44,9 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 | | |
 | --- | --- |
 | **Storage** | A record of every chest: what is in it, its label read from a sign or an item frame, and the layout of a chest room of a hundred chests. Plans for storing, fetching and tidying across all of them. |
-| **Supply** | Works out what a job needs, down to raw materials, tools and fuel, and where each comes from: your chests first, then the places you named ("wood from the east forest", "you can mine here"). |
-| **Learning a build** | Tells a build from its surroundings, asks about what is unclear ("the oak beside the east wall: part of it?"), reads the result back and saves on your yes. |
+| **Supply** | Works out what a job needs, down to raw materials, tools and fuel, and where each comes from: your chests first, then the places you named. |
 | **Patrol and exploring** | Walks an area by its perimeter, in lanes, in a spiral or by named stops, and explores towards what it has not yet seen. |
-| **Thinking depth** | Thinks briefly for chores and deeply for plans, says so while it thinks, and keeps a long plan in its notes while the chat gets the short version. |
+| **Repairing a build** | Recognises a damaged village house from the game's own structures, whichever way it is turned, and lists what the repair takes: ground to fill, blocks to put back in order, materials. Carrying the plan out is next. |
 
 ### Planned
 
@@ -111,7 +113,7 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 | [Architecture](docs/architecture.md) | How the program is put together, and where to start if you want to borrow a piece |
 | [Designs](docs/design/) | One document per feature: [memory](docs/design/memory.md), [base book](docs/design/base-book.md), [block guard](docs/design/guard.md), [access](docs/design/access.md), [storage](docs/design/storage.md), [supply](docs/design/supply.md), [structures](docs/design/structures.md), [patrol](docs/design/patrol.md), [server bridge](docs/design/server-bridge.md), [model latency](docs/design/model-latency.md) |
 | [Deploying](deploy/README.md) | Installing in a container, deploying a release, rolling back |
-| [Tests](tests/README.md) | About 700 unit tests and 100 in-world scenarios; none needs a model or an API key |
+| [Tests](tests/README.md) | About 850 unit tests and 100 in-world scenarios; none needs a model or an API key |
 
 > The in-world tests need operator rights and build in the world. Run them only against a throwaway server.
 
@@ -119,7 +121,7 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 
 | Path | What |
 | --- | --- |
-| `src/fork/` | Everything this fork added: `memory/`, `base/`, `access/`, `storage/`, `supply/`, `patrol/`, `templates/`, `commands/` |
+| `src/fork/` | Everything this fork added: `memory/`, `base/`, `access/`, `storage/`, `supply/`, `patrol/`, `templates/`, `thinking/`, `commands/` |
 | `src/` (the rest) | Upstream's code, with small hooks marked `// fork:` |
 | `fork/deviations.json` | Every upstream file changed or removed, with the reason. A test fails if one is missing |
 | `profiles/`, `settings.js` | The bot's persona, model and settings |

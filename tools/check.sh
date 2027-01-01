@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every check on this checkout, through tools/remote-test.sh, and stops at the first step that fails.
 #
-#   tools/check.sh               unit tests, lint of the fork's files, shellcheck on the tracked shell scripts
+#   tools/check.sh               the list of changed upstream files, unit tests, lint of the fork's files, shellcheck
 #   tools/check.sh --in-world    the same, then the in-world tests: direct, then through ViaProxy
 #
 # The shellcheck step runs here if the tool is installed, and otherwise in the container.
@@ -31,6 +31,10 @@ else
     shellcheck=(tools/remote-test.sh run shellcheck)
 fi
 
+# the container's copy has no git history, so this test skips there: it runs here, where it needs no packages
+if command -v node >/dev/null; then
+    step "changed upstream files are listed" node --test --test-reporter=dot tests/unit/fork_deviations.test.js
+fi
 step "unit tests" tools/remote-test.sh
 step "lint of the fork's files" tools/remote-test.sh lint-fork
 step "shellcheck" "${shellcheck[@]}" "${scripts[@]}"

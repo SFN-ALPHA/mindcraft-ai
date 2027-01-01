@@ -79,12 +79,16 @@ quote() { printf '%q ' "$@"; }
 # in-world runs share bot names and a port, so they take one lock and queue up behind each other. That is their
 # limit: they take no place, or a run waiting for the world would keep one from the unit tests
 in_world="flock /tmp/mindcraft-in-world.lock"
+# the platform is built over one fixed spot. Left to the runner it goes up where the test bot last stood, and so
+# wanders from run to run into what a killed run left behind
+at="--at 8,-5"
+case " $* " in *" --at "*|*" --at="*) at="" ;; esac
 case "$mode" in
     unit)   cmd="npm test" ;;
     lint)   cmd="npx eslint $(quote "$@")" ;;
-    agent)  slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55916 $(quote "$@")" ;;
+    agent)  slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55916 $at $(quote "$@")" ;;
     # behind the bridge the bot must be told its version: auto-detect sees the server's 26.4, which it has no data for.
-    bridge) slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $(quote "$@")" ;;
+    bridge) slot=true; cmd="$in_world node tests/agent/run.js --host 127.0.0.1 --port 55936 --version 26.1 $at $(quote "$@")" ;;
     run)    cmd="$(quote "$@")" ;;
     *)      echo "unknown mode: $mode" >&2; exit 2 ;;
 esac

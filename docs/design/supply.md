@@ -7,9 +7,9 @@ The owner asked on 2027-01-01 for the bot to be told things like "I like this tr
 | The owner says | Today | Missing |
 | --- | --- | --- |
 | "Do not chop this tree" | Works: a protected zone around it (`!protectArea`), kept by the block guard | Nothing. A tree is a box today, which is enough |
-| "Plant a tree here, bone-meal it, cut it for wood" | The steps exist (place a sapling, use bone meal, collect logs). A `farm` zone already lets its crop be worked inside protected ground | A farm zone for trees: saplings planted, logs and leaves taken, the sapling put back |
-| "Get wood from the forest to the east" | Works if the place is saved (`!rememberPlace`) or given as coordinates, then `!collectBlocks` | Knowing that wood comes from there, without being told each time. Finding a forest it has not been shown |
-| "You can mine here" | Everything that is not protected may be dug, so "here" means nothing yet | A place that is the mine, and digging for stone and ore kept to it |
+| "Plant a tree here, bone-meal it, cut it for wood" | Works by hand: a `lumber` area (`!allowArea`) lets saplings be planted and logs and leaves be taken inside protected ground, and the steps exist (place a sapling, use bone meal, collect logs) | A job that keeps the tree farm going by itself |
+| "Get wood from the forest to the east" | Works: the place is saved (`!rememberPlace`) and named as the source of wood (`!setSource`), so it need not be said again | Finding a forest it has not been shown |
+| "You can mine here" | Works inside protected ground: a `mine` area (`!allowArea`) lets stone and ore be dug there and nowhere else in the zone | The pathfinder digging its own way through the mine; keeping digging to the mine outside protected ground |
 | "Build this, and get what it takes" | `!getCraftingPlan` breaks one item down against the inventory. The model can chain collect, smelt and craft | The plan does not know the chests, the sources, the tools it needs or the fuel; nothing carries a long job across an interruption |
 | "Make this a chest room: place ten chests as you see fit" | Single blocks can be placed; a program it writes could place a row | Measuring a room, proposing a layout, and placing chests so that they pair and open |
 
