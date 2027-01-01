@@ -110,6 +110,25 @@ export const tests = [
         }
     },
     {
+        // fork: chests of copper
+        name: 'looks into a waxed oxidized copper chest and takes from it',
+        gamemode: 'survival',
+        run: async ({ agent, at, command, expectBlock }) => {
+            const p = at(4, 0, 2);
+            await command(`/setblock ${p.x} ${p.y} ${p.z} waxed_oxidized_copper_chest{Items:[{Slot:0b,id:"minecraft:wheat",count:20}]}`);
+            await expectBlock(4, 0, 2, 'waxed_oxidized_copper_chest');
+            // the nearest, then the one at a position
+            agent.command('!viewChest');
+            await agent.expectOutput(/20 wheat/);
+            agent.command('!takeFromChest("wheat", 5)');
+            await agent.expectOutput(/Successfully took 5 wheat/);
+            agent.outputs.length = 0;
+            agent.command(`!viewChest("${xyz(p)}")`);
+            await agent.expectOutput(/15 wheat/);
+            await command(`/setblock ${p.x} ${p.y} ${p.z} air`);
+        }
+    },
+    {
         name: 'fills blocks by hand with the fillBlocks command',
         run: async ({ agent, at, expectBlock }) => {
             agent.command(`!fillBlocks("oak_planks", ${xyz(at(4, 0, 2))}, ${xyz(at(5, 0, 3))})`);

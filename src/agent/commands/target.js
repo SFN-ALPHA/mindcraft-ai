@@ -1,6 +1,7 @@
 import { Vec3 } from 'vec3';
 import { getBlockId, getEntityId } from '../../utils/mcdata.js';
 import { log } from '../library/skills.js';
+import { CONTAINER_WORDS, isChestLike } from '../../fork/storage/containers.js'; // fork: copper chests too
 
 // A target is what a command acts on, when that is one thing in the world and not just the nearest of a kind.
 // It is an object with exactly one of these fields:
@@ -198,7 +199,7 @@ export function resolveTarget(bot, target, param = {}) {
 // Each is the param of one or more commands: it says which fields of a target that command accepts, and what the
 // target may turn out to be. A command imports the one it needs, for its params and to find the target with.
 export const CHEST = targetParam({
-    accepts: ['block_loc'], optional: true, blocks: ['chest', 'trapped_chest', 'barrel'], wanted: 'a chest or barrel',
+    accepts: ['block_loc'], optional: true, blocks: isChestLike, wanted: CONTAINER_WORDS, // fork: copper chests too
     description: 'Which chest. The nearest chest if left out.',
 });
 export const FURNACE = targetParam({

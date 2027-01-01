@@ -1,5 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
+import { isChestLike } from '../../fork/storage/containers.js'; // fork: copper chests too
 import { keptByZone, walksOnly } from '../../fork/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
 import { controlFor, doorSides, ironDoorMoves } from '../../fork/doors.js'; // fork: iron doors and their buttons
 import pf from 'mineflayer-pathfinder';
@@ -3124,7 +3125,7 @@ function chestBlocker(bot, chest) {
 
 /** The chests about, nearest first, a double chest once. */
 function nearbyChests(bot, range = 32, count = 8) {
-    const found = bot.findBlocks({ matching: (block) => block.name === 'chest' || block.name === 'trapped_chest' || block.name === 'barrel', maxDistance: range, count: count * 2 });
+    const found = bot.findBlocks({ matching: (block) => isChestLike(block.name), maxDistance: range, count: count * 2 }); // fork: copper chests too
     const taken = new Set();
     const chests = [];
     for (const pos of found) {
@@ -3153,7 +3154,7 @@ export async function openChest(bot, chest, walk = null) { // fork: storage walk
         return null;
     }
     try {
-        return await opening(bot, () => bot.openContainer(chest));
+        return await opening(bot, () => bot.openBlock(chest)); // fork: openContainer refuses the names of copper chests
     } catch (err) {
         if (!bot.interrupt_code) log(bot, `The chest at ${chest.position} did not open.`);
         return null;

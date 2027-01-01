@@ -39,6 +39,18 @@ test('a double chest is one entry, and singles that touch are two', () => {
         { positions: [[1, 64, 1], [2, 64, 1]], dimension: 'overworld', kind: 'chest', label: null });
 });
 
+test('copper chests are found, and a double of two oxidations is one chest', () => {
+    const found = collect({
+        '1 64 1': chest('south', 'right', 'copper_chest'), '2 64 1': chest('south', 'left', 'exposed_copper_chest'),
+        '4 64 1': chest('south', 'single', 'waxed_oxidized_copper_chest'),
+        // a copper chest does not join a wooden one
+        '6 64 1': chest('south', 'right'), '7 64 1': chest('south', 'left', 'copper_chest'),
+    });
+    assert.equal(found.complete, true);
+    assert.deepEqual(found.containers.map(c => [c.kind, c.positions.length, c.positions[0][0]]),
+        [['copper_chest', 2, 1], ['waxed_oxidized_copper_chest', 1, 4], ['chest', 1, 6], ['copper_chest', 1, 7]]);
+});
+
 test('a double chest half out of the box is still returned once, whole', () => {
     const blocks = { '1 64 1': chest('south', 'right'), '2 64 1': chest('south', 'left') };
     for (const box of [[[0, 64, 0], [1, 64, 2]], [[2, 64, 0], [3, 64, 2]]]) {

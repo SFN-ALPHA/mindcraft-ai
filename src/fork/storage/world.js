@@ -6,8 +6,8 @@
 import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
 import { goToPosition, openChest, roomFor } from '../../agent/library/skills.js';
+import { isChestLike, joins, pairs } from './containers.js';
 
-const CONTAINERS = new Set(['chest', 'trapped_chest', 'barrel']);
 const SIDES = { north: [0, 0, -1], east: [1, 0, 0], south: [0, 0, 1], west: [-1, 0, 0] };
 const UP = [0, 1, 0];
 // so that a slip in the coordinates can't freeze the bot reading half a world
@@ -20,20 +20,20 @@ const STALL_MS = 15_000;
 const dimensionOf = (bot) => String(bot.game.dimension).replace(/^minecraft:/, '');
 const plus = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const same = (a, b) => a.every((n, i) => n === b[i]);
-const isContainer = (block) => !!block && CONTAINERS.has(block.name);
+const isContainer = (block) => !!block && isChestLike(block.name);
 
 // ---- what stands where: plain data in, so that it can be tested without a game ----
 
 /** Where the other half of a double chest is from a block { name, properties }, as [x, y, z], or null if single. */
 export function halfOffset({ name, properties = {} }) {
-    if (name === 'barrel' || (properties.type !== 'left' && properties.type !== 'right')) return null;
+    if (!pairs(name) || (properties.type !== 'left' && properties.type !== 'right')) return null;
     // the other half is to the right of a left half, as seen from the front, and the other way round
     const clockwise = { north: [1, 0, 0], east: [0, 0, 1], south: [-1, 0, 0], west: [0, 0, -1] }[properties.facing];
     if (!clockwise) return null;
     return properties.type === 'left' ? clockwise : clockwise.map(n => n === 0 ? 0 : -n);
 }
 
-const otherHalves = (a, b) => a.name === b.name && a.properties?.facing === b.properties?.facing
+const otherHalves = (a, b) => joins(a.name, b.name) && a.properties?.facing === b.properties?.facing
     && ['left', 'right'].includes(b.properties?.type) && a.properties?.type !== b.properties.type;
 
 // a text component as a sign holds it: a string, or a compound with "text" and "extra"; a list that mixes the two
@@ -174,7 +174,7 @@ function itemFrames(bot) {
 }
 
 /**
- * The chests, trapped chests and barrels in a box of the bot's dimension, as recordScan takes them.
+ * The chests and barrels in a box of the bot's dimension, as recordScan takes them.
  * @returns { containers, complete }, see collectContainers, with an `error` sentence if the box could not be read.
  *   Only a complete box may be given to recordScan as a zone
  */

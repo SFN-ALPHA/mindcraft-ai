@@ -6,6 +6,7 @@ import {
 } from '../../src/agent/commands/index.js';
 
 import { useVersion } from '../../src/utils/mcdata.js';
+import { CHEST as COMMAND_CHEST } from '../../src/agent/commands/target.js';
 
 useVersion('1.21.1'); // block and item names are checked against the game data
 
@@ -257,6 +258,10 @@ test('a target is found in the world, or the reason it is not is given', () => {
 
     assert.equal(resolveTarget(bot, { block_loc: [1, 64, 1] }, CHEST).block.name, 'chest');
     assert.match(resolveTarget(bot, { block_loc: [2, 64, 1] }, CHEST).error, /\(2, 64, 1\) is stone, not a chest or barrel/);
+    // fork: the chest commands' own param takes a copper chest
+    blocks['3,64,1'] = 'oxidized_copper_chest';
+    assert.equal(resolveTarget(bot, { block_loc: [3, 64, 1] }, COMMAND_CHEST).block.name, 'oxidized_copper_chest');
+    assert.match(resolveTarget(bot, { block_loc: [2, 64, 1] }, COMMAND_CHEST).error, /not a chest or barrel/);
     assert.match(resolveTarget(bot, { block_loc: [0, 999, 0] }, CHEST).error, /too far away/);
     assert.match(resolveTarget(bot, { block_type: 'chest' }, ANY).error, /Could not find any chest/);
 
