@@ -35,7 +35,7 @@ test('an owner written in another case, and the page\'s operator, are the owner 
     assert.equal(await typed(agent, 'Steve', '!remember("the dog is called Rex")'), 'Remembered as #1.');
     assert.equal(agent.memory.store.get(1).source, 'owner');
     assert.equal(await typed(agent, 'Steve', '!pin(1)'), 'Pinned #1.');
-    assert.equal(await typed(agent, 'ADMIN', '!pin(1, false)', agent.access.operatorTurn()), 'Unpinned #1.');
+    assert.equal(await typed(agent, 'ADMIN', '!pin(1, false)', agent.access.commandTurn('ADMIN', true)), 'Unpinned #1.');
     assert.equal(agent.memory.sourceFor('Alex'), 'self');
 });
 
@@ -50,14 +50,14 @@ test('nothing from long-term memory goes into a guest\'s prompt, or one a guest\
     await typed(agent, 'Steve', '!remember("the dog is called Rex")');
     await typed(agent, 'Steve', '!pin(1)');
     access.allow('Alex');
-    access.hears('Steve');
+    access.said('Steve');
     const recall = (turn) => access.asking(turn, () => memory.recallFor(said('what is the dog called')));
 
     assert.match(await recall(access.turn('Steve', 'x')), /Rex/);
     assert.match(await recall(access.turn('Jarvis', 'x')), /Rex/);
     assert.equal(await recall(access.turn('Alex', 'x')), '');
     const before = access.turn('Steve', 'x');
-    access.hears('Alex');
+    access.said('Alex');
     assert.equal(await recall(before), '');
     assert.equal(await recall(access.turn('Jarvis', 'x')), '');
 });

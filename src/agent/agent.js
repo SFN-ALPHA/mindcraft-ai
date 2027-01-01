@@ -171,7 +171,10 @@ export class Agent {
                 console.log(this.name, 'received message from', username, ':', message);
 
                 let translation = await handleEnglishTranslation(message);
-                this.gatherMessage(username, translation);
+                // fork: a guest's messages are answered one at a time; typed commands need no model
+                if (this.access.role(username) === 'guest' && !containsLegacyCommand(translation)) {
+                    this.access.fromGuest(username, translation, said => this.handleMessage(username, said), settings.listen_cooldown ?? 1000);
+                } else this.gatherMessage(username, translation);
             } catch (error) {
                 console.error('Error handling message:', error);
             }
@@ -379,8 +382,8 @@ export class Agent {
                 else
                     break;
                 // fork: the model is asked again at once, so a turn that only meets refusals ends
-                if (turn?.stalled) {
-                    if (turn.notice) this.routeResponse(source, turn.notice);
+                if (turn?.end !== undefined) {
+                    if (turn.end) this.routeResponse(source, turn.end);
                     break;
                 }
             }
@@ -411,7 +414,7 @@ export class Agent {
             return command.error;
         }
         // fork: a command picked in the page is the operator's. One given directly has no turn to be held back
-        const turn = operator ? this.access?.operatorTurn() : null;
+        const turn = this.access?.commandTurn(source, operator) ?? null;
         this.current_speaker = source;
         this.current_turn = turn;
         // fork: refused before any of it is recorded. Its arguments are the sender's own text, and the model reads the
@@ -425,7 +428,9 @@ export class Agent {
         this.routeResponse(source, `*${source} used ${command.commandName.substring(1)}*`);
         // the model does not see a command someone else runs on it. It is told with its next prompt, in the recent
         // behaviors log, or it would not know why it is standing still or has stopped talking
-        this.bot.modes.behavior_log += `${source} ran the command ${formatCommand(command)} on you.\n`;
+        // fork: a guest's arguments are their own text, and the model reads this log on other people's turns
+        const ran = operator || this.access?.trusts(source) !== false ? formatCommand(command) : command.commandName.substring(1);
+        this.bot.modes.behavior_log += `${source} ran the command ${ran} on you.\n`;
         if (command.commandName === '!newAction') {
             // the model only sees this one of the commands a player gives, since it writes the code from it
             await this.history.add(source, message ?? command.params.prompt);
@@ -557,7 +562,7 @@ export class Agent {
                     death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.z.toFixed(2)}`;
                 }
                 let dimention = this.bot.game.dimension;
-                const said = plainDeathMessage(this.name, jsonMsg, this.bot.registry?.language); // fork: no weapon's name
+                const said = plainDeathMessage(this.name, jsonMsg, this.bot.registry?.language, Object.keys(this.bot.players ?? {})); // fork: no names somebody chose
                 this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${said}'. Previous actions were stopped and you have respawned.`);
             }
         });
@@ -612,11 +617,10 @@ export class Agent {
         this.player_messages.push({ source, message });
         this.player_message_timer ??= setTimeout(async () => {
             this.player_message_timer = null;
-            // fork: not a message of a guest who was revoked, or ran out of time, while it waited
-            const messages = this.player_messages.splice(0).filter(m => this.access?.mayTalk(m.source) ?? true);
+            const messages = this.player_messages.splice(0);
             const last = messages.pop();
             if (!last) return;
-            this.access?.batched(messages, last.source); // fork: a guest's words answered along with a later message
+            this.access?.batched(messages, last.source); // fork: the owner's words answered along with a later message
             try {
                 // the earlier ones go into the history as they were said, and the last one is what gets answered
                 for (const m of messages) await this.history.add(m.source, m.message);

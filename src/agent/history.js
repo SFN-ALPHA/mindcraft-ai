@@ -99,6 +99,7 @@ export class History {
             content = `${name}: ${content}`;
         }
         this.turns.push({role, content, time: Date.now()});
+        if (role === 'user') this.agent.access?.said(name); // fork: whose words are now the latest in the conversation
         this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
         // one compaction at a time: not every caller waits for add, and two at once summarized from the same old

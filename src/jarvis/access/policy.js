@@ -98,7 +98,11 @@ export function refusalFor(command, { role, speaker, owners, args = [], held = n
     if (!rule?.guest) return `Refused: ${who} cannot ${rule?.cannot ?? `use ${command.slice(1)}`}. ${ask}`;
     const context = role === 'guest' ? { guest: speaker, also: [] } : { guest: held, also: owners };
     if (rule.unless?.(args, context)) return `Refused: ${who} cannot ${rule.cannot}. ${ask}`;
-    if (role === 'guest' && rule.body && busy)
-        return `Refused: ${speaker} is a guest, and I am in the middle of something for ${owner}. Ask again when it is done, or ask ${owner}.`;
+    // nor may a turn a guest's words hold back end what is under way, whoever's turn it is
+    if (rule.body && busy) {
+        return role === 'guest'
+            ? `Refused: ${speaker} is a guest, and I am in the middle of something for ${owner}. Ask again when it is done, or ask ${owner}.`
+            : `Refused: ${held}, a guest, has spoken since ${owner} did, and I am in the middle of something for ${owner}. ${ask}`;
+    }
     return undefined;
 }
