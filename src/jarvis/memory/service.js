@@ -213,6 +213,12 @@ export class AgentMemory {
 
     /** How much a memory is trusted: what the owner says is above what the bot picks up by itself. */
     sourceFor(speaker) {
+        // with owners named, access control says who speaks as one: in any case, and for the MindServer page's operator
+        const access = this.agent.access;
+        if (access?.enabled) {
+            const operator = speaker === this.agent.current_speaker && this.agent.current_turn?.operator;
+            return operator || access.isOwner(speaker) ? 'owner' : 'self';
+        }
         const owners = this.settings.only_chat_with;
         return Array.isArray(owners) && owners.includes(speaker) ? 'owner' : 'self';
     }
@@ -331,7 +337,8 @@ export class AgentMemory {
 
     /** What to put in the prompt for this conversation: the pinned memories and those that bear on it, or ''. */
     async recallFor(messages) {
-        if (!this.store) return '';
+        // nothing of it, pinned memories included, for a guest's turn or one a guest's words hold back
+        if (!this.store || this.agent.access?.mayRecall() === false) return '';
         try {
             const query = recallQuery(messages);
             const embedding = await this.meaningOf(query);

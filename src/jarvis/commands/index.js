@@ -3,5 +3,6 @@
 import { templateCommands } from './templates.js';
 import { memoryCommands } from './memory.js';
 import { baseCommands } from './base.js';
+import { accessCommands } from './access.js';
 
-export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands];
+export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands, ...accessCommands];

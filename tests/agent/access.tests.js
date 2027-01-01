@@ -1,0 +1,105 @@
+// Tests of who the bot listens to, in a real world. The test agent's owners are 'tester' (the MindServer's messages
+// from the harness) and the test bot. Alex is a second bot that joins the world and whispers, as a player would.
+
+import assert from 'node:assert/strict';
+import { initBot } from '../../src/utils/mcdata.js';
+import { sleep, waitFor } from './site.js';
+import { commandBlock } from '../../src/agent/commands/index.js';
+
+async function joinAs(name) {
+    const bot = initBot(name);
+    bot.heard = [];
+    bot.on('whisper', (from, message) => bot.heard.push(`${from}: ${message}`));
+    await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error(`${name} could not join within 30 seconds`)), 30000);
+        bot.once('spawn', () => { clearTimeout(timeout); resolve(); });
+        bot.once('kicked', (reason) => reject(new Error(`Kicked while joining: ${JSON.stringify(reason)}`)));
+        bot.once('error', reject);
+    });
+    await sleep(1000);
+    return bot;
+}
+
+export const tests = [
+    {
+        name: 'access: a guest is heard for as long as the owner lets them in, within a guest\'s limits',
+        rules: () => [
+            { match: 'are you there', respond: 'I am here.' },
+            { match: 'keep this in mind', respond: commandBlock('remember', { text: 'Alex was here' }) },
+            { match: 'Refused: Alex is a guest', respond: 'Only my owner can ask me that.' },
+        ],
+        run: async ({ agent, bot, readLog }) => {
+            // a grant outlives the agent process, so one left by an earlier run is ended first
+            agent.command('!revokeUser("Alex")');
+            await agent.expectOutput(/Alex (is no longer|is not) a guest/);
+            const alex = await joinAs('Alex');
+            const whisper = (message) => alex.whisper(agent.name, `${message} ${agent.tag}`);
+            const heard = (pattern) => waitFor(() => alex.heard.find(line => pattern.test(line)), 20000, `Alex to be told ${pattern}`);
+            const ignored = async () => {
+                agent.outputs.length = 0;
+                const from = readLog().length;
+                whisper('are you there?');
+                await sleep(3000);
+                assert.equal(agent.outputs.length, 0, `it answered: ${agent.outputs.join(', ')}`);
+                assert.ok(!/received message from Alex/.test(readLog().substring(from)), 'the message reached the agent');
+            };
+            try {
+                await ignored();
+
+                agent.command('!allowUser("Alex", 5)');
+                await agent.expectOutput(/Alex is a guest for 5 minutes/);
+                whisper('are you there?');
+                await heard(/I am here/);
+
+                // open chat arrives as another kind of line than a whisper, and the sender is read from it too
+                alex.heard.length = 0;
+                alex.chat(`are you there? ${agent.tag}`);
+                await heard(/I am here/);
+
+                // as does the owner's own whisper: the test bot is an owner
+                agent.outputs.length = 0;
+                bot.whisper(agent.name, `are you there? ${agent.tag}`);
+                await agent.expectOutput(/I am here/);
+
+                whisper('keep this in mind');
+                await heard(/Only my owner can ask me that/);
+                assert.ok(agent.outputs.some(output => /Only my owner/.test(output)));
+                assert.match(readLog(), /Access: !remember for Alex was refused/);
+
+                agent.command('!revokeUser("Alex")');
+                await agent.expectOutput(/Alex is no longer a guest/);
+                await ignored();
+            } finally {
+                agent.command('!revokeUser("Alex")');
+                await sleep(500);
+                alex.quit();
+            }
+        }
+    },
+    {
+        name: 'access: a guest who speaks during the owner\'s task is answered, and gets none of the owner\'s rights',
+        rules: () => [
+            { match: 'mind the shop', respond: commandBlock('stay', { seconds: 8 }) },
+            { match: 'are you there', respond: 'I am here.' },
+            { match: 'Stayed for', respond: commandBlock('remember', { text: 'the shop was quiet' }) },
+            { match: 'Refused: Alex, a guest, has spoken', respond: 'Please say that again.' },
+        ],
+        run: async ({ agent, readLog }) => {
+            agent.command('!allowUser("Alex", 5)');
+            await agent.expectOutput(/Alex is a guest for 5 minutes/);
+            const alex = await joinAs('Alex');
+            try {
+                agent.say('mind the shop');
+                await agent.untilAction('action:stay');
+                alex.whisper(agent.name, `are you there? ${agent.tag}`);
+                await waitFor(() => alex.heard.find(line => /I am here/.test(line)), 20000, 'Alex to be answered');
+                await agent.expectOutput(/Please say that again/, 40000);
+                assert.match(readLog(), /Access: !remember for tester was refused/);
+            } finally {
+                agent.command('!revokeUser("Alex")');
+                await sleep(500);
+                alex.quit();
+            }
+        }
+    },
+];

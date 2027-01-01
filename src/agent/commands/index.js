@@ -2,6 +2,7 @@ import { getBlockId, getItemId } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { forkCommands } from '../../jarvis/commands/index.js'; // fork: commands this fork adds
+import { refusal } from '../../jarvis/access/service.js'; // fork: what a guest may run
 import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from './target.js';
 
 // Commands are kept by their name with a "!" in front, as players type them. The models write them without.
@@ -432,8 +433,12 @@ export async function executeCommand(agent, command) {
         command = buildCommand(command.name, command.params);
     if (command.error)
         return command.error;
+    const refused = refusal(agent, command); // fork: what a guest may run is enforced here
+    if (refused)
+        return refused;
     console.log('executing command:', command.commandName, command.params);
-    return await getCommand(command.commandName).perform(agent, ...command.args);
+    const perform = () => getCommand(command.commandName).perform(agent, ...command.args);
+    return await (agent.access ? agent.access.run(command, perform) : perform()); // fork: who an action it starts is for
 }
 
 /**

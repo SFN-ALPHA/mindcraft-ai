@@ -102,7 +102,7 @@ class MindServerProxy {
         this.socket.on('run-command', async (from, command, callback) => {
             try {
                 const built = buildCommand(command?.name, command?.params);
-                const result = await this.agent.runUserCommand(from, built);
+                const result = await this.agent.runUserCommand(from, built, null, { operator: true }); // fork: the page is the operator's own
                 callback({ result: result ?? null, error: built.error ?? null });
             } catch (error) {
                 callback({ error: error.message });

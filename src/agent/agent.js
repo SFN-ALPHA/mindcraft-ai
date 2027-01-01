@@ -17,6 +17,8 @@ import { log, validateNameFormat, handleDisconnection } from './connection_handl
 import { AgentMemory } from '../jarvis/memory/service.js'; // fork: long-term memory
 import { BaseBook } from '../jarvis/base/book.js'; // fork: the base book
 import { installGuard } from '../jarvis/base/guard.js'; // fork: protected zones
+import { Access } from '../jarvis/access/service.js'; // fork: who the bot listens to
+import { plainDeathMessage } from '../jarvis/access/death.js'; // fork: no names somebody chose
 
 export class Agent {
     /**
@@ -60,6 +62,7 @@ export class Agent {
         
         this.memory = await AgentMemory.start(this); // fork: long-term memory
         this.base = BaseBook.open(this); // fork: the base book: places, zones and standing rules
+        this.access = Access.start(this); // fork: the guests the owner has let in, and what they may do
         this.history = new History(this);
         this.coder = new Coder(this);
         this.self_prompter = new SelfPrompter(this);
@@ -74,7 +77,8 @@ export class Agent {
 
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
-        installGuard(this.bot, () => this.base.guardZones()); // fork: nothing is dug or placed in a protected zone
+        // fork: nothing is dug or placed in a protected zone, and a guest's errand digs and builds no way through
+        installGuard(this.bot, () => this.base.guardZones(), { mayTunnel: () => !this.access.guestWork() });
         watchAggro(this.bot);
         installReflexes(this.bot);
         
@@ -158,11 +162,11 @@ export class Agent {
             if (username === this.name) return;
             // bots talk to each other with !messageBot only: what another bot says in chat is not for this one
             if (serverProxy.isOtherAgent(username)) return;
-            if (settings.only_chat_with.length > 0 && !settings.only_chat_with.includes(username)) return;
+            if (!this.access.hears(username)) return; // fork: only_chat_with, and the guests they have let in
             try {
                 if (ignore_messages.some((m) => message.startsWith(m))) return;
 
-                this.shut_up = false;
+                if (this.access.role(username) !== 'guest') this.shut_up = false; // fork: a guest does not end an owner's stfu
 
                 console.log(this.name, 'received message from', username, ':', message);
 
@@ -175,15 +179,20 @@ export class Agent {
 
 		this.respondFunc = respondFunc;
 
-        this.bot.on('whisper', respondFunc);
+        // fork: a message from the game is taken as from the sender the chat line gives, or not at all
+        const heardInGame = (username, message, line) => {
+            const sender = this.access.sender(username, line);
+            if (sender) respondFunc(sender, message);
+        };
+        this.bot.on('whisper', (username, message, translate, line) => heardInGame(username, message, line)); // fork
         
-        this.bot.on('chat', (username, message, translate) => {
+        this.bot.on('chat', (username, message, translate, line) => { // fork: line
             // the output of another player's command, like "[steve: Set the time to 1000]", looks like chat from them
             if (translate === 'chat.type.admin') return;
             // open chat is answered only by a bot that is the one agent in the game: with more, every one of them
             // would answer, so they are whispered to. An agent that is not in the game does not count
             if (serverProxy.getNumOtherAgents() > 0) return;
-            respondFunc(username, message);
+            heardInGame(username, message, line); // fork
         });
 
         // Set up auto-eat
@@ -295,8 +304,12 @@ export class Agent {
         // fork: memory commands the model runs while answering are attributed to who it answers
         const speaker = self_prompt ? this.name : source;
         this.current_speaker = speaker;
+        const turn = this.access?.turn(speaker, message); // fork: what a guest's words may hold this turn to
+        this.current_turn = turn;
         const notice = this.memory?.takeNotice(); // fork: a recovery or a failed backup, told once
         if (notice) await this.history.add('system', notice);
+        // fork: a guest's message waits while another answer is being written, which it would have thrown away
+        if (await this.access?.floor(turn) === false) return false;
 
         // Handle other user messages
         await this.history.add(source, message);
@@ -306,13 +319,16 @@ export class Agent {
             max_responses = 1; // force only respond to this message, then let self-prompting take over
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
+            if (await this.access?.floor(turn) === false) break; // fork
             this.flushBotMessages();
             let history = this.history.getHistory();
             let res;
             this.prompting++;
             const prompt_number = ++this.prompts_started;
             try {
-                res = await this.prompter.promptConvo(history);
+                // fork: the prompt is told whose turn it is: a guest's gets nothing from long-term memory
+                const ask = () => this.prompter.promptConvo(history);
+                res = await (this.access ? this.access.asking(turn, ask) : ask());
                 this.prompts_finished = Math.max(this.prompts_finished, prompt_number);
             } finally {
                 this.prompting--;
@@ -322,6 +338,8 @@ export class Agent {
 
             if (res.trim().length === 0) {
                 console.warn('no response')
+                // fork: an answer thrown away for a newer question is not a goal with nothing to do, which ends one
+                if (prompt_number < this.prompts_started) used_command = true;
                 break; // empty response ends loop
             }
 
@@ -342,11 +360,14 @@ export class Agent {
                 }
 
                 if (checkInterrupt()) break;
-                this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command.commandName));
-
-                this.routeResponse(source, pre_message, command);
-
                 this.current_speaker = speaker; // fork: another message may have come while the model was writing
+                this.current_turn = turn; // fork
+                // fork: a command that will be refused does not break off a goal, or show as used
+                const refused = this.access?.check(command);
+                if (!refused) this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command.commandName));
+
+                this.routeResponse(source, pre_message, refused ? null : command); // fork
+
                 let execute_res = await executeCommand(this, command);
                 const command_name = command.commandName;
 
@@ -357,6 +378,11 @@ export class Agent {
                     await this.history.add('system', execute_res);
                 else
                     break;
+                // fork: the model is asked again at once, so a turn that only meets refusals ends
+                if (turn?.stalled) {
+                    if (turn.notice) this.routeResponse(source, turn.notice);
+                    break;
+                }
             }
             else { // conversation response
                 this.routeResponse(source, res);
@@ -376,12 +402,25 @@ export class Agent {
      * @param {string} source - who gave it.
      * @param {Object} command - from parseLegacyCommand or buildCommand.
      * @param {string} message - what they wrote, if they typed it. Defaults to a newAction's prompt.
+     * @param {Object} options - operator: it was picked in the MindServer page, by whoever runs the bot.
      * @returns {Promise<string | undefined>} what the command reported.
      */
-    async runUserCommand(source, command, message = null) {
+    async runUserCommand(source, command, message = null, { operator = false } = {}) { // fork: operator
         if (command.error) {
             this.routeResponse(source, command.error);
             return command.error;
+        }
+        // fork: a command picked in the page is the operator's. One given directly has no turn to be held back
+        const turn = operator ? this.access?.operatorTurn() : null;
+        this.current_speaker = source;
+        this.current_turn = turn;
+        // fork: refused before any of it is recorded. Its arguments are the sender's own text, and the model reads the
+        // behavior log and the history on other people's turns
+        if (this.access?.check(command)) {
+            this.bot.modes.behavior_log += `${source} tried ${command.commandName.substring(1)} and was refused.\n`;
+            const refused = await executeCommand(this, command);
+            this.routeResponse(source, refused);
+            return refused;
         }
         this.routeResponse(source, `*${source} used ${command.commandName.substring(1)}*`);
         // the model does not see a command someone else runs on it. It is told with its next prompt, in the recent
@@ -392,6 +431,7 @@ export class Agent {
             await this.history.add(source, message ?? command.params.prompt);
         }
         this.current_speaker = source; // fork: whose memory command this is
+        this.current_turn = turn; // fork
         const result = await executeCommand(this, command);
         if (result)
             this.routeResponse(source, result);
@@ -428,7 +468,7 @@ export class Agent {
         message = message.replaceAll('\n', ' ');
 
         if (settings.only_chat_with.length > 0) {
-            for (let username of settings.only_chat_with) {
+            for (let username of this.access?.listeners() ?? settings.only_chat_with) { // fork: guests in the game too
                 this.bot.whisper(username, message);
             }
             sendOutputToServer(this.name, message);
@@ -517,7 +557,8 @@ export class Agent {
                     death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.z.toFixed(2)}`;
                 }
                 let dimention = this.bot.game.dimension;
-                this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${message}'. Previous actions were stopped and you have respawned.`);
+                const said = plainDeathMessage(this.name, jsonMsg, this.bot.registry?.language); // fork: no weapon's name
+                this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${said}'. Previous actions were stopped and you have respawned.`);
             }
         });
         this.bot.on('idle', () => {
@@ -571,9 +612,11 @@ export class Agent {
         this.player_messages.push({ source, message });
         this.player_message_timer ??= setTimeout(async () => {
             this.player_message_timer = null;
-            const messages = this.player_messages.splice(0);
+            // fork: not a message of a guest who was revoked, or ran out of time, while it waited
+            const messages = this.player_messages.splice(0).filter(m => this.access?.mayTalk(m.source) ?? true);
             const last = messages.pop();
             if (!last) return;
+            this.access?.batched(messages, last.source); // fork: a guest's words answered along with a later message
             try {
                 // the earlier ones go into the history as they were said, and the last one is what gets answered
                 for (const m of messages) await this.history.add(m.source, m.message);

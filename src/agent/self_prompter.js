@@ -54,6 +54,11 @@ export class SelfPrompter {
         let no_command_count = 0;
         const MAX_NO_COMMAND = 3;
         while (!this.interrupt) {
+            // fork: a goal whose step was refused for a guest's words waits for an owner, without asking the model
+            if (this.agent.access?.waiting()) {
+                await new Promise(r => setTimeout(r, this.cooldown));
+                continue;
+            }
             const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST end with a command block. Respond:`;
             
             let used_command = await this.agent.handleMessage('system', msg, -1);

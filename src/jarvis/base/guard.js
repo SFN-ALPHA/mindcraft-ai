@@ -8,6 +8,7 @@ import { cropBlock, isCrop, verdict } from './zones.js';
 
 // kept here and not on the bot, so that generated code can not reach it
 const guards = new WeakMap(); // bot -> getZones
+const tunnels = new WeakMap(); // bot -> mayTunnel
 const guarded_classes = new WeakSet();
 
 const UP = new Vec3(0, 1, 0);
@@ -218,11 +219,14 @@ export function guardMovements(Movements) {
         const neighbors = getNeighbors.call(this, node);
         if (!guards.has(this.bot)) return neighbors;
         const bot = this.bot;
+        // on an errand where the way may not be dug or built, like a guest's, no step breaks or places anywhere
+        const walks_only = tunnels.get(bot)?.() === false;
         let zones = null;
         return neighbors.filter(move => {
             // a useOne entry opens a door, it places nothing
             const places = move.toPlace?.filter(p => !p.useOne) ?? [];
             if (!move.toBreak?.length && !places.length && !move.trampling) return true;
+            if (walks_only && (move.toBreak?.length || places.length)) return false;
             zones ??= zonesNow(bot).filter(isProtected);
             if (move.toBreak?.some(position => digRefusal(bot, position, zones))) return false;
             const filled = places.map(p => ({ position: new Vec3(p.x + p.dx, p.y + p.dy, p.z + p.dz) }));
@@ -240,10 +244,15 @@ export const keptByZone = (bot, position) => guards.has(bot) && digRefusal(bot, 
  * Guards the bot's blocks. Call once, when the bot has been made. A second call only changes where the zones come from.
  * @param {import('mineflayer').Bot} bot
  * @param {() => object[]} getZones - the marked zones, asked at every check.
+ * @param {object} [options]
+ * @param {() => boolean} [options.mayTunnel] - asked at every step of a path search: false while the bot may only
+ * walk, and not dig or build its way, whatever the zones.
  */
-export function installGuard(bot, getZones) {
+export function installGuard(bot, getZones, { mayTunnel = null } = {}) {
     const installed = guards.has(bot);
     guards.set(bot, getZones);
+    if (mayTunnel) tunnels.set(bot, mayTunnel);
+    else tunnels.delete(bot);
     if (installed) return;
     guardMovements(pathfinder.Movements);
     // mineflayer adds its functions a tick after the bot is made. Its own listener came first, so ours runs after

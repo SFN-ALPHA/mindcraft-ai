@@ -359,6 +359,30 @@ test('no step of a path digs or places in a protected zone', () => {
     assert.deepEqual(new Movements(bot, [...allowed, ...refused]).getNeighbors({}), allowed);
 });
 
+test('on an errand that may only walk, no step digs or places anywhere', () => {
+    const bot = makeBot([home]);
+    let may_tunnel = false;
+    installGuard(bot, () => [home], { mayTunnel: () => may_tunnel });
+    const walking = [
+        move({}),
+        move({ toPlace: [{ x: 50, y: 64, z: 50, dx: 0, dy: 0, dz: 0, useOne: true }] }), // a door
+    ];
+    const tunnelling = [
+        move({ toBreak: [new Vec3(50, 64, 50)] }),
+        move({ toPlace: [{ x: 50, y: 64, z: 50, dx: 1, dy: 0, dz: 0 }] }),
+    ];
+    assert.deepEqual(new Movements(bot, [...walking, ...tunnelling]).getNeighbors({}), walking);
+    may_tunnel = true; // asked at every search, so the next one digs again
+    assert.deepEqual(new Movements(bot, [...walking, ...tunnelling]).getNeighbors({}), [...walking, ...tunnelling]);
+    // and with nothing protected at all
+    may_tunnel = false;
+    installGuard(bot, () => [], { mayTunnel: () => may_tunnel });
+    assert.deepEqual(new Movements(bot, [...walking, ...tunnelling]).getNeighbors({}), walking);
+    // installed again without the option, it is gone
+    installGuard(bot, () => []);
+    assert.deepEqual(new Movements(bot, tunnelling).getNeighbors({}), tunnelling);
+});
+
 test('a block of a protected zone is not safe to break, a farm\'s crop is', () => {
     const bot = makeBot([home, field]);
     bot.set(3, 64, 3, 'wheat');
