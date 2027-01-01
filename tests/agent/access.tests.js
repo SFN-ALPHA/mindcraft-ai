@@ -103,6 +103,34 @@ export const tests = [
         }
     },
     {
+        // the mock model answers at once, so the thrown-away answer of a slow one is stood in for by an answer that only
+        // says yes: either way it is the turn already under way that has to act on the order
+        name: 'access: the owner\'s order to let a player in holds when a turn already under way carries it out',
+        rules: () => [
+            { match: 'mind the counter', respond: commandBlock('stay', { seconds: 6 }) },
+            { match: 'let Alex ask', respond: 'Certainly.' },
+            { match: 'Stayed for', respond: commandBlock('allowUser', { name: 'Alex', minutes: 5 }) },
+            { match: 'Alex is a guest for', respond: 'Alex may come in.' },
+        ],
+        run: async ({ agent, readLog }) => {
+            agent.command('!revokeUser("Alex")');
+            await agent.expectOutput(/Alex (is no longer|is not) a guest/);
+            try {
+                agent.say('mind the counter');
+                await agent.untilAction('action:stay');
+                agent.say('let Alex ask you things for 5 minutes');
+                await agent.expectOutput(/Certainly/);
+                await agent.expectOutput(/Alex may come in/, 40000);
+                assert.match(readLog(), /Agent executed: !allowUser and got: Alex is a guest for 5 minutes/);
+                agent.command('!whoCanTalk');
+                await agent.expectOutput(/Guests: Alex/);
+            } finally {
+                agent.command('!revokeUser("Alex")');
+                await sleep(500);
+            }
+        }
+    },
+    {
         name: 'access: sent to a place under solid ground, it digs no way down for a guest, and does for the owner',
         gamemode: 'survival',
         rules: ({ at }) => {

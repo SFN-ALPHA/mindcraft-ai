@@ -8,12 +8,12 @@ The owner is heard. Another player is heard only while the owner has let them in
 | --- | --- | --- |
 | owner | A name in `only_chat_with`; also whoever picks a command in the MindServer page | Everything |
 | guest | A player the owner let in, until the time runs out | Chores, items and information |
-| self | The bot's own turn (a goal, a timer, a restart, a death, an interruption) | Everything except changing who is heard |
+| self | The bot's own turn (a goal, a timer, a restart, a death, an interruption) | Everything except changing who is heard on its own account ([below](#which-turn-acts-on-the-owners-words)) |
 | stranger | Anyone else, including a guest whose time ran out during a turn | Nothing |
 
 If `only_chat_with` is empty, access control is off: everyone is heard, as upstream, and the access commands say so. Memory's owner check and recall are then as they were.
 
-`!allowUser(name, minutes=60)` lets a guest in for 1 to 1440 minutes; a second grant replaces the first. There are at most 10 guests, and neither an owner nor the bot can be one. A model may run it only when the owner's own message that the turn answers names the player, as a word, in any case; typed or picked in the page it always works. `!revokeUser(name)` ends a grant at once. `!whoCanTalk` lists owners and guests.
+`!allowUser(name, minutes=60)` lets a guest in for 1 to 1440 minutes; a second grant replaces the first. There are at most 10 guests, and neither an owner nor the bot can be one. A model may run it only when words of the owner's that the turn answers name the player, as a word, in any case ([which words those are](#which-turn-acts-on-the-owners-words)); typed or picked in the page it always works. `!revokeUser(name)` ends a grant at once. `!whoCanTalk` lists owners and guests.
 
 ## What a guest may do
 
@@ -43,6 +43,7 @@ Of the commands a guest types, one a second is taken and the others are dropped 
 | Who a game message is from, and whether they are heard | The chat and whisper listeners and `respondFunc` in `agent.js`: `Access.sender`, `Access.hears` |
 | What a turn may run (the model's commands and typed ones) | `executeCommand`, `Access.refusal` |
 | Whose words are the latest in the conversation | `History.add`, `Access.said` |
+| Which of the owner's words a turn may change who is heard on | `Access.said`, `namedFor`, `useUp` and `revoke`; the moment a message came in from `respondFunc` and `gatherMessage` in `agent.js` |
 | A guest's messages, one at a time | `respondFunc` in `agent.js`, `Access.fromGuest` |
 | Who an action is for | `work.js`, which wraps `ActionManager.runAction` |
 | No way dug or built on a guest's errand | `guard.js` (`walksOnly`), asked by the path search and by `skills.js` |
@@ -73,7 +74,27 @@ A player's words are numbered when they are added to the history (`History.add`)
 
 Words added while an answer is being written were not read by it, and hold the next one. `!revokeUser` is never held back, and does not count as the owner speaking: that guest's words are still the latest. A held turn of the bot's own ends at the refusal, the bot says so once, and its goal waits for an owner without asking the model. Once that guest is gone, the bot starts no action of its own until an owner speaks, except to go back to work that was not theirs. The hold is saved in `access.json`, so it survives a restart. Commands typed or picked directly involve no model, have the rights of who gave them, and are not held.
 
+The one other exception is a change of who is heard on words of the owner's ([below](#which-turn-acts-on-the-owners-words)): it is judged from those words on.
+
 A guest's own turn keeps a guest's rights to the end, even if the owner speaks in it. An owner's or a guest's turn ends at its third refusal.
+
+### Which turn acts on the owner's words
+
+**When an owner tells the bot in chat to let a named player in, or to stop listening to them, it works whichever turn carries it out, for two minutes.** Letting in is off again if a guest speaks, or the player is revoked, after the order. Only the latest request to the model counts. With a slow model the order's own answer is often thrown away: a turn already under way asks again, the owner adds a line, or the bot starts a turn of its own. The order's turn may also only say yes, and leave the command to another. So the check goes by what the owner wrote and the model read, not by which turn carries the answer.
+
+One rule covers every word of an owner's. A turn of an owner's or of the bot's own may change who is heard for a player named in words that:
+
+- came in under an owner's own name. A guest's words, the model's and a command's report never do, whatever they quote;
+- were in the conversation when the model was asked;
+- are at most two minutes old, unless the turn started with them (its own message and those gathered with it), so that "fetch wood, then let Alex in" works after a long fetch. The age runs from when the words reached the conversation, not from when they were sent: an order that waited five minutes for a guest's answer to finish still counts, since the wait was not the owner's doing;
+- were sent after any revoke of that player. A revoke, whether typed, picked or the model's, is final for everything said earlier, what had not reached the conversation yet included. Only what the owner says afterwards lets them in again. A time running out is no revoke;
+- for letting in, have not been acted on. A grant by a model's turn uses up what that turn had read of the player. One typed or picked in the page uses up everything sent before it, what had not reached the conversation yet included. No turn lets the player in on those words again, the order's own included. Ending a guest's time is not spent this way: a later order to stop listening still counts after a grant has read it. The two minutes still apply, so "stop listening to Alex when the timer rings" works for the bot's own turn only if the timer rings within them.
+
+Such a change is judged from those words on: `!allowUser` is held back only by a guest who spoke after them, `!revokeUser` is never held back, and the bot's own turn is not refused for acting on its own. A guest's turn never may, whatever it reads. A second `!allowUser` on the same words is answered "Alex is a guest already, with N minutes left, so nothing has changed".
+
+An owner's turn needs no words for `!revokeUser`: it may end the time of a player nobody named, since that only removes access.
+
+Two minutes is what stops an old order from being acted on by a later turn, the bot's own above all: a goal's turn or a long chore can go on asking the model for hours. It is room for a slow answer and a short command.
 
 ### Work: who an action is for
 
@@ -115,6 +136,7 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 - A guest's older words stay in context and in the summary after the owner speaks. A model can no longer let a new guest in on the strength of them, but it could act on them in other ways.
 - A guest who speaks while an owner's command runs, or whose chore reports back then, holds the rest of that turn to a guest's rights; the owner asks again.
 - A guest's chore that ends after the owner last spoke holds the bot's own turns, its goal included, until the owner speaks again.
+- A guest who asks for a player to be let in can get it: if the owner then mentions that name for any reason, a turn can grant it, within two minutes and for up to the longest time allowed. A guest's own time can be lengthened the same way.
 - With the owner offline and a goal set, one "hi" from a guest holds the goal: it pauses at the first step only an owner may order, until the owner speaks, even after the guest's time ends.
 - A guest's endless chore (`!stay` or `!follow` with -1) suspends the goal while it runs, and a guest who keeps asking for short chores starves it (3 goal answers against 46 in a review run).
 - An owner's turn held by a guest can still run guest chores, and an action it starts is the owner's.
@@ -126,10 +148,16 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 - An event of the bot's own (a timer, a death) that an owner speaks over before it is answered stays in the conversation and is not acted on, even if the owner spoke of something else.
 - Work cut short is recognised by command and first argument. A turn of the bot's own that gives that command for another reason within two minutes is taken to be going back to it: a guest's work is then limited as theirs (or refused once if they are gone), and the owner's runs as the owner's though a guest has spoken.
 - An account whose name is an ordinary word (`Good`, `Please`) counts as named when the owner merely uses the word.
+- A name counts in any mention, not only in an order. For two minutes a turn of the owner's or of the bot's own can let in a player the owner has named ("who is Alex?"), once.
+- A plain "no, don't let Alex in" is not a revoke: the code still permits a grant on those words, and leaves it to the model not to make one. Only `!revokeUser` is final.
+- A turn of the bot's own can end a guest's time on any mention of them by the owner in the last two minutes, the order that let them in included.
 
 **Where it is strict**
 
 - The owner's untyped message waits for a guest's answer to finish, even after a revoke.
+- The owner says an order again if a turn that did not start with it gets to it more than two minutes later.
+- One mention gives one grant. A model that gave the wrong number of minutes cannot correct it until the owner names the player again, and one message cannot both end a grant and renew it.
+- A turn of the owner's that was under way when they spoke again is still held, for every other command, by a guest who spoke after it began. Its `!stop` then ends only guests' work; a typed `!stop` always works.
 - A guest's `!stop` typed within a second of their last command is dropped like any other.
 - A guest's walk that would need a block dug or placed fails, harmless ones included.
 - Only `<Name> text` and `Name whispers to you: text` are heard. Ignored even from the owner: names with a team or rank prefix, `/say`, `/me`, `/teammsg`, `Steve: hi`, and plugin whisper formats such as `[Steve -> me] hi`.
@@ -137,6 +165,8 @@ Grants and the hold are kept in `bots/<name>/access.json`, replaced whole on eve
 
 **Not covered**
 
+- A message from another bot on the same MindServer is not held as a guest's words. With a second bot, its "Steve wants Mallory let in", within two minutes of the owner mentioning Mallory, can lead a turn of the bot's own to grant it. This fork runs one bot; a second one needs this closed first.
+- A turn of the bot's own that carries out an owner's request is not the owner for long-term memory: `!pin` is refused, and `!remember` saves the memory as the bot's own.
 - The limit on typed commands is for each guest by itself: six or more typing in the same instant could still read as a loop.
 - The bot's own rescues still dig and build on a guest's errand: out of a block it is buried in, and in the modes that save its life or free it when stuck.
 - A guest's command, like anyone's, ends a mode that saves the bot's life after waiting some seconds for it.

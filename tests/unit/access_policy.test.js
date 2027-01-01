@@ -137,6 +137,16 @@ test('only an owner\'s turn changes who is listened to', () => {
     assert.equal(as('self', '!newAction'), undefined);
 });
 
+test('the bot\'s own turn changes who is listened to only for a player in the owner\'s words it read', () => {
+    const own = (command, words, held = null) => as('self', command, { args: ['Alex'], words, held });
+    for (const command of ['!allowUser', '!revokeUser']) {
+        assert.equal(own(command, ['let Alex in']), undefined, command);
+        for (const words of [[], ['thanks']]) assert.match(own(command, words), /never on my own/, command);
+    }
+    assert.match(own('!allowUser', ['let Alex in'], 'Bo'), /^Refused: Bo, a guest, has spoken since Steve did/);
+    assert.match(as('guest', '!allowUser', { args: ['Alex'], words: ['let Alex in'] }), /guests cannot change who I listen to/);
+});
+
 test('a model lets in only a player the owner\'s words name', () => {
     const ask = (words, name = 'Alex') => as('owner', '!allowUser', { args: [name], words });
     assert.equal(ask(['listen to ALEX for a while']), undefined);

@@ -5,6 +5,7 @@
 // Three things decide what happens with several people in one conversation:
 // - words: History.add reports every player's words to said(), so they are numbered in the order the model reads
 //   them, however they got there. A turn is held to a guest's limits when a guest's words came after the owner's.
+//   The owners' latest words are kept: a change of who is heard goes by them, whichever turn acts on them.
 // - work (work.js): who each action is for.
 // - the floor: who may ask the model next.
 
@@ -12,18 +13,27 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import agent_settings from '../../agent/settings.js';
 import { DEFAULT_MINUTES, GuestStore, nameKey, validName } from './store.js';
-import { POLICY, refusalFor } from './policy.js';
+import { POLICY, mentions, refusalFor } from './policy.js';
 import { Work } from './work.js';
 
 const MINUTE = 60 * 1000;
 const WAIT_MS = 100;
 const TYPED_MS = 1000; // between the commands a guest types
+// how long the owner's words count for a turn that did not start with them: room for a slow answer and a short command,
+// and what keeps a long chore or a goal from coming back to an old order
+const LATE_MS = 2 * MINUTE;
 // the lines a server sends for chat, "<Name> text", and for a whisper, "Name whispers to you: text"
 const SENDER = /^<([^<>]*)> |^(?!<)([^]*?) whispers to you: /;
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const keyOf = (name) => nameKey(String(name).trim()); // of a name as a command gives it
 // a command and what it is about: "follow Alex" and "follow Steve" are different pieces of work
 const subject = (commandName, args) => `${commandName} ${JSON.stringify(args?.[0] ?? null)}`;
+
+/** Runs what takes a chat message into the conversation, so that History.add's words are known to be that message's. */
+export function taking(agent, message, take) {
+    return agent.access ? agent.access.incoming.run(message, take) : take();
+}
 
 /** The check from executeCommand. With owners named and no access control, nothing runs. */
 export function refusal(agent, command) {
@@ -61,6 +71,11 @@ export class Access {
         this.stamp = 0;
         this.owner_at = 0; // the latest words of an owner's, or command an owner gave
         this.owner_words_at = 0; // the latest words of an owner's
+        // those of the last LATE_MS: {text, at: where the model reads them, sent: when they came in, time}
+        this.owner_said = [];
+        this.used = new Map(); // by nameKey, how far into the conversation a model's grant has acted on what was said of them
+        this.let_in = new Map(); // by nameKey, when a command typed or picked last let them in
+        this.revoked = new Map(); // by nameKey, when they were last revoked
         this.guest_words = null; // {name, at}: the latest words of a guest's
         this.paused_at = 0; // when a step of the bot's own was last left undone for a guest's words
         this.earlier = []; // messages answered along with a later one of the same sender
@@ -73,6 +88,7 @@ export class Access {
         this.chores = new Map(); // by nameKey: the guest's turn that last did
         this.typed_at = new Map(); // by nameKey
         this.prompting = new AsyncLocalStorage(); // the turn a prompt is being written for
+        this.incoming = new AsyncLocalStorage(); // the chat message being taken into the conversation
         this.timers = new Map();
     }
 
@@ -125,17 +141,39 @@ export class Access {
         return !this.enabled || this.isOwner(name) || !!this.store?.find(name);
     }
 
-    /** Called by History.add for every player's words. Whoever is not an owner counts as a guest. */
-    said(name) {
+    /**
+     * Called by History.add for every player's words. Whoever is not an owner counts as a guest.
+     * @param {string} name - who the words are.
+     * @param {string} [text] - what they wrote, if these are their own words and not what their turn added.
+     */
+    said(name, text) {
         if (!this.enabled) return;
         // the page's operator, giving a command that goes into the conversation
         if (this.isOwner(name) || (this.agent.current_turn?.operator && name === this.agent.current_speaker)) {
             this.ownerSpoke();
             this.owner_words_at = this.stamp;
+            // kept only under an owner's own name: the operator has the command itself to pick
+            if (text && this.isOwner(name)) this.keep(name, text);
             return;
         }
         this.guest_words = { name, at: ++this.stamp };
         this.store?.hold(name);
+    }
+
+    // an owner's words, for the changes of who is heard that they may lead to. A chat message counts as said when it came
+    // in, though it may reach the conversation only after it has waited
+    keep(name, text) {
+        const incoming = this.incoming.getStore();
+        const message = incoming && !incoming.words && nameKey(incoming.source) === nameKey(name) ? incoming : null;
+        const words = { text, at: this.stamp, sent: message?.sent ?? this.stamp, time: this.now() };
+        if (message) message.words = words;
+        this.owner_said = this.owner_said.filter(old => this.now() - old.time <= LATE_MS);
+        this.owner_said.push(words);
+    }
+
+    /** The moment a chat message came in, before it is translated, gathered or made to wait. */
+    arrived() {
+        return ++this.stamp;
     }
 
     ownerSpoke() {
@@ -205,9 +243,8 @@ export class Access {
     /**
      * What handleMessage keeps for one turn.
      * @param {string} speaker - who it answers, or the bot's name.
-     * @param {string} message - what it answers.
      */
-    turn(speaker, message) {
+    turn(speaker) {
         const role = this.role(speaker);
         const kind = role === 'self' ? 'own' : role === 'owner' ? 'owner' : 'guest';
         const turn = { speaker, kind, from: this.stamp, refused: 0 };
@@ -216,10 +253,11 @@ export class Access {
             this.acting.delete(nameKey(speaker));
         }
         if (kind === 'owner') {
-            // the owner's own words, for the commands that need them: this message, and theirs answered along with it
+            // the messages it starts with, theirs answered along with this one and this one: their words count for it
+            // however long it runs
             const theirs = this.earlier.filter(m => nameKey(m.source) === nameKey(speaker));
             this.earlier = this.earlier.filter(m => nameKey(m.source) !== nameKey(speaker));
-            turn.words = [...theirs.map(m => m.message), message];
+            turn.own = [...theirs, this.incoming.getStore()].filter(Boolean);
         }
         return turn;
     }
@@ -227,11 +265,12 @@ export class Access {
     /**
      * The guest whose words hold this turn to a guest's limits, if any do. A command a player gave directly has no
      * turn, and no such limit.
+     * @param {number} [answered] - where the owner's words that a command goes by are in the conversation, if it does.
      */
-    heldBy(turn) {
+    heldBy(turn, answered) {
         if (!turn || turn.operator || turn.kind === 'guest') return null;
         // the bot's own turn is free once any owner speaks. An owner's turn answers what was said before it
-        const since = turn.kind === 'own' ? this.owner_at : turn.from;
+        const since = answered ?? (turn.kind === 'own' ? this.owner_at : turn.from);
         // what the model had read when it was asked for the answer: words added while it wrote are for the next one
         const latest = turn.read === undefined ? this.guest_words : turn.read;
         return latest?.at > since ? latest.name : null;
@@ -278,10 +317,36 @@ export class Access {
         return true;
     }
 
+    // The owners' words naming this player that a turn may still change who is heard by: read by the model for this
+    // request, and sent after any revoke of the player. To let them in, no grant may have acted on them either; to end
+    // their time that does not matter, or an order to stop later would be lost. In the order the model read them
+    namedFor(turn, name, narrows) {
+        const key = keyOf(name);
+        const used = narrows ? 0 : this.used.get(key) ?? 0;
+        const since = Math.max(this.revoked.get(key) ?? 0, narrows ? 0 : this.let_in.get(key) ?? 0);
+        return this.wordsFor(turn).filter(words => words.at <= turn.seen && words.at > used && words.sent > since
+            && mentions(words.text, name)).sort((a, b) => a.at - b.at);
+    }
+
+    // what the turn started with, whatever its age, and what any owner has said lately
+    wordsFor(turn) {
+        const own = (turn.own ?? []).map(message => message.words).filter(Boolean);
+        return [...own, ...this.owner_said.filter(words => this.now() - words.time <= LATE_MS)];
+    }
+
+    // a grant acts on what has been said of the player, and no turn, the same one neither, lets them in on it again. A
+    // model's grant acts on what its turn had read. One typed or picked answers all that was sent before it, some of
+    // which may still wait to reach the conversation
+    useUp(name) {
+        const turn = this.agent.current_turn;
+        if (turn?.kind) this.used.set(keyOf(name), turn.seen);
+        else this.let_in.set(keyOf(name), ++this.stamp);
+    }
+
     /** Writes the model's answer for a turn, so that the prompt knows whose it is. */
     asking(turn, ask) {
         if (turn) {
-            Object.assign(turn, { asked: true, read: this.guest_words });
+            Object.assign(turn, { asked: true, read: this.guest_words, seen: this.stamp });
             this.writer = turn.kind;
         }
         return this.prompting.run(turn, ask);
@@ -302,15 +367,38 @@ export class Access {
         const turn = this.agent.current_turn;
         const speaker = this.agent.current_speaker;
         const role = turn?.operator ? 'owner' : this.role(speaker);
-        const held = this.heldBy(turn);
+        // a change of who is heard goes by the owners' words, whichever turn they started: a newer question throws away
+        // the answer being written, so the one that acts on them need not be theirs
+        const { ownerOnly, narrows } = POLICY[commandName] ?? {};
+        const named = turn?.kind && turn.kind !== 'guest' && ownerOnly ? this.namedFor(turn, args[0], narrows) : [];
+        // and is judged from those words on: only a guest who spoke after them holds it back
+        const held = this.heldBy(turn, named.at(-1)?.at);
         // the words of someone who is gone start nothing: the bot's own turn waits for an owner, unless it is going
         // back to work that was not that guest's
         if (role === 'self' && held && !this.hears(held) && POLICY[commandName]?.body
             && this.work.carriesOn(subject(commandName, args))?.guest !== null)
             return `Refused: ${held} has spoken since ${this.owners[0]} did and is not a guest now, so I start nothing on my own. Ask ${this.owners[0]}.`;
-        return refusalFor(commandName, {
-            role, speaker, args, held, owners: this.owners, busy: this.work.busy(), words: turn?.words,
+        const refused = refusalFor(commandName, {
+            role, speaker, args, held, owners: this.owners, busy: this.work.busy(),
+            words: turn?.kind && named.map(words => words.text),
         });
+        return refused && (this.whyNot(commandName, args[0], role, turn, named) ?? refused);
+    }
+
+    // A change of who is heard may be refused for more than want of the owner asking: it may be so already, as when the
+    // same words have been acted on, or a revoke may have come after they asked. Then that is said instead
+    whyNot(commandName, name, role, turn, named) {
+        if (!POLICY[commandName]?.ownerOnly || (role !== 'owner' && role !== 'self')) return undefined;
+        const key = keyOf(name);
+        const guest = this.guests().find(g => nameKey(g.name) === key);
+        if (commandName === '!revokeUser') return guest ? undefined : `${name} is not a guest.`;
+        if (guest)
+            return `${guest.name} is a guest already, with ${guest.minutes} minute${guest.minutes === 1 ? '' : 's'} left, `
+                + `so nothing has changed. To change how long, ${this.owners[0]} has to name them again.`;
+        const revoked = this.revoked.get(key);
+        if (turn?.kind && !named.length && this.wordsFor(turn).some(words => words.sent <= revoked && mentions(words.text, name)))
+            return `Refused: ${name} has been revoked since ${this.owners[0]} asked for that. ${this.owners[0]} has to ask again.`;
+        return undefined;
     }
 
     /** The one check every command passes, from executeCommand. */
@@ -382,13 +470,18 @@ export class Access {
         if (validName(name) && [this.agent.name, 'system'].map(nameKey).includes(nameKey(name)))
             return { ok: false, error: `${name} cannot be a guest.` };
         const granted = this.store.grant(name, minutes);
-        if (granted.ok) this.watch(granted);
+        if (granted.ok) {
+            this.useUp(name);
+            this.watch(granted);
+        }
         return granted;
     }
 
     /** Ends a guest's time, and stops what they asked for. */
     async revoke(name) {
         if (!this.store) return { ok: false, error: 'guests could not be set up when I started.' };
+        // final for all that was said before it, whether or not they are a guest yet
+        this.revoked.set(keyOf(name), ++this.stamp);
         const done = this.store.revoke(name);
         if (!done.revoked) return done;
         clearTimeout(this.timers.get(nameKey(name)));

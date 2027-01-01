@@ -17,7 +17,7 @@ import { log, validateNameFormat, handleDisconnection } from './connection_handl
 import { AgentMemory } from '../fork/memory/service.js'; // fork: long-term memory
 import { BaseBook } from '../fork/base/book.js'; // fork: the base book
 import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
-import { Access } from '../fork/access/service.js'; // fork: who the bot listens to
+import { Access, taking } from '../fork/access/service.js'; // fork: who the bot listens to
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
 
 export class Agent {
@@ -170,10 +170,11 @@ export class Agent {
 
                 console.log(this.name, 'received message from', username, ':', message);
 
+                const sent = this.access.arrived(); // fork: a revoke given from now on is later than these words
                 let translation = await handleEnglishTranslation(message);
                 // fork: a guest's messages are answered one at a time, and of the commands they type, which need no model,
                 // one a second is taken
-                if (this.access.role(username) !== 'guest') this.gatherMessage(username, translation);
+                if (this.access.role(username) !== 'guest') this.gatherMessage(username, translation, sent);
                 else if (!containsLegacyCommand(translation))
                     this.access.fromGuest(username, translation, said => this.handleMessage(username, said), settings.listen_cooldown ?? 1000);
                 else if (this.access.takesCommand(username)) this.gatherMessage(username, translation);
@@ -309,7 +310,7 @@ export class Agent {
         // fork: memory commands the model runs while answering are attributed to who it answers
         const speaker = self_prompt ? this.name : source;
         this.current_speaker = speaker;
-        const turn = this.access?.turn(speaker, message); // fork: what a guest's words may hold this turn to
+        const turn = this.access?.turn(speaker); // fork: what a guest's words may hold this turn to
         this.current_turn = turn;
         const notice = this.memory?.takeNotice(); // fork: a recovery or a failed backup, told once
         if (notice) await this.history.add('system', notice);
@@ -618,10 +619,11 @@ export class Agent {
      * answer and not one each. A command a player typed (like !stop) is not held back, and with a cooldown of 0
      * nothing is.
      */
-    gatherMessage(source, message) {
+    gatherMessage(source, message, sent) { // fork: sent: when it came in
         const cooldown = settings.listen_cooldown ?? 1000;
-        if (!(cooldown > 0) || containsLegacyCommand(message)) return this.handleMessage(source, message);
-        this.player_messages.push({ source, message });
+        const taken = { source, message, sent }; // fork: access control is told whose words are being added
+        if (!(cooldown > 0) || containsLegacyCommand(message)) return taking(this, taken, () => this.handleMessage(source, message)); // fork
+        this.player_messages.push(taken); // fork
         this.player_message_timer ??= setTimeout(async () => {
             this.player_message_timer = null;
             const messages = this.player_messages.splice(0);
@@ -630,8 +632,8 @@ export class Agent {
             this.access?.batched(messages, last.source); // fork: the owner's words answered along with a later message
             try {
                 // the earlier ones go into the history as they were said, and the last one is what gets answered
-                for (const m of messages) await this.history.add(m.source, m.message);
-                await this.handleMessage(last.source, last.message);
+                for (const m of messages) await taking(this, m, () => this.history.add(m.source, m.message)); // fork
+                await taking(this, last, () => this.handleMessage(last.source, last.message)); // fork
             } catch (error) {
                 console.error('Error handling message:', error);
             }

@@ -101,7 +101,7 @@ export class History {
         this.turns.push({role, content, time: Date.now()});
         // fork: whose words are now the latest in the conversation. What a guest's turn adds to it is theirs too
         const by = role === 'user' ? name : turn?.kind === 'guest' ? turn.speaker : null;
-        if (by) this.agent.access?.said(by);
+        if (by) this.agent.access?.said(by, role === 'user' ? said : undefined); // fork: only a player's own words
         this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
         // one compaction at a time: not every caller waits for add, and two at once summarized from the same old

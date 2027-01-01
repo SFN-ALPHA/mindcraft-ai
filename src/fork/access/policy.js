@@ -5,8 +5,9 @@ import { isNatural } from './blocks.js';
 
 // guest: a guest may run it. body: it takes over what the bot is doing, which a guest may not do to work that is not
 // a guest's. unless: arguments a guest may not use. cannot: how the refusal says what is not allowed.
-// ownerOnly: not even on the bot's own turn. narrows: it only takes access away, so a guest's words do not hold it back.
-// needsName: a model may run it only if the owner's message it answers names the player.
+// ownerOnly: not on the bot's own turn, unless words of the owner's that still count name the player.
+// narrows: it only takes access away, so a guest's words do not hold it back.
+// needsName: a model may run it only if words of the owner's that still count name the player.
 const group = (names, rule) => Object.fromEntries(names.map(name => [name, Object.freeze(rule)]));
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -63,7 +64,7 @@ export const POLICY = Object.freeze({
 });
 
 // as a word of its own, in any case
-const mentions = (text, name) => new RegExp(`(?<![\\w.])${String(name).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'i')
+export const mentions = (text, name) => new RegExp(`(?<![\\w.])${String(name).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'i')
     .test(String(text));
 
 /**
@@ -76,14 +77,15 @@ const mentions = (text, name) => new RegExp(`(?<![\\w.])${String(name).trim().re
  * @param {any[]} [turn.args] - the command's arguments, in order.
  * @param {string|null} [turn.held] - a guest whose words hold an owner's turn, or the bot's own, to a guest's limits.
  * @param {boolean} [turn.busy] - the bot is doing something no guest asked for.
- * @param {string[]} [turn.words] - what the owner said that a model's turn answers. None for a command given directly.
+ * @param {string[]} [turn.words] - for a model's turn, what the owner said that names the player and still counts. None
+ *     for a command given directly.
  */
 export function refusalFor(command, { role, speaker, owners, args = [], held = null, busy = false, words }) {
     const rule = POLICY[command];
     const owner = owners[0];
     if (role === 'stranger')
         return `Refused: ${speaker} is not someone I take requests from. Only ${owner} can ask me, or a player ${owner} lets in.`;
-    if (role === 'self' && rule?.ownerOnly)
+    if (role === 'self' && rule?.ownerOnly && !words?.some(text => mentions(text, args[0])))
         return `Refused: who I listen to changes only when ${owner} asks, never on my own. Ask ${owner}.`;
     const limited = role === 'guest' || (!!held && !rule?.narrows);
     if (!limited) {

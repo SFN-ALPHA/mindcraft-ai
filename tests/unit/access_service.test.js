@@ -87,7 +87,8 @@ test('a guest who speaks limits a turn that began before, not one the owner asks
 test('only the sender\'s own earlier messages count as what they asked', t => {
     const { access } = setup(t);
     access.batched([{ source: 'steve', message: 'Alex may ask you things' }, { source: 'Bo', message: 'let Mallory in' }], 'Steve');
-    assert.deepEqual(access.turn('Steve', 'for a bit').words, ['Alex may ask you things', 'for a bit']);
+    const turn = access.incoming.run({ source: 'Steve', message: 'for a bit' }, () => access.turn('Steve'));
+    assert.deepEqual(turn.own.map(m => m.message), ['Alex may ask you things', 'for a bit']);
 });
 
 test('an owner\'s turn is held by words added after its own message, not by those added before it could add it', async t => {

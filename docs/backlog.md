@@ -56,6 +56,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 - Releases that failed and were never rolled back are not pruned.
 - `tools/remote-test.sh` runs the bot as the admin user, so do not test code generation that way.
+- The in-world test "gets out of sight of a blaze that hits it from far off, when idle" failed once in a full run with "it answered a blaze that had not hurt it": the fight of the test before it was still being reported. It passes alone, 4 of 4. Make it wait for the earlier fight to be over instead of a fixed time.
 - Every worktree that runs tests leaves a copy of itself with its own `node_modules` in the container's dev folder, about 1 GB each. Twelve were removed by hand on 2027-01-01. `tools/remote-test.sh` should remove the copies of worktrees that no longer exist.
 - `lint:fork` covers `.js` and `.mjs` only, so the `.cjs` files in `deploy/` are not linted.
 - `patch-package` warns at every install that the minecraft-data patch was written for 3.97.0 and is applied to 3.120.0. It applies, and this is upstream's state; regenerate the patch to silence it.
