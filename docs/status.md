@@ -28,12 +28,14 @@ Milestone 0 (foundations) is done except for the bot account's sign-in. Mileston
 
 ## Next
 
-1. **Try Milestone 1 with the real model** in the container, against the local test server: mark a zone by talking, ask for something inside it, let a second player in and revoke them. The in-world tests use a scripted model.
+1. **Fix the refused grant** found in the rehearsal (see "Known problems"), then run the rehearsal again.
 2. **Go live**, once the bot's account is signed in: see "State of the container". At the first join, check that the owner's chat and whispers are heard: names are taken from the chat line and must match exactly, so a server that adds a rank or team prefix to names would have the owner ignored.
 3. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
 
 ## Known problems
 
+- **The owner's order to let a player in can be refused**, when it arrives while the bot is still answering something else: "did not name Alex in what they just said". Found on 2027-01-01 in the rehearsal with the real model; the in-world tests use a scripted model that answers at once and never produce this timing. A fix is being written. Do not rely on guest access until it is merged.
+- **Rehearsed with the real model on 2027-01-01**, in the container against the local test server, with two test players talking in chat: the owner was heard, the bot protected an area when asked in plain words and then refused to dig inside it, let a guest in, answered the guest, refused the guest's requests to remove the zone and to change its memory, revoked the guest and was then silent to them. A reply takes 10 to 25 seconds. One flaw in the persona prompt made it end most replies with the stop command; that is fixed. Smaller observations are in [backlog.md](backlog.md).
 - **Access control: the four blocking findings of the third review are fixed**, and the third round of fixes is merged. What remains open is in [design/access.md](design/access.md), under "Accepted trade-offs, and what is not covered".
 - The placements that were sometimes refused had two causes in the movement throttle, both fixed: the answer to a teleport could be dropped, and a click could overtake a movement packet that was being held. The second also happened without the bridge.
 
