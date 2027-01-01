@@ -25,13 +25,22 @@ Last updated 2027-01-01.
 | Memory store | `src/fork/memory/`: built, reviewed twice, merged |
 | Memory in the bot | Every conversation turn is archived; `!remember`, `!recall`, `!forget` and `!pin`; a memory has a position only when the command gives one, and only the owner's turn can pin; relevant and pinned memories are put in the prompt each turn (`$RECALL`); `memory.json` is saved atomically. Merged, with unit and in-world tests. Rehearsed in the container with the real model and the real embedding endpoint: asked to remember two things, it saved both, and after a change of subject answered a question about one from memory |
 | Embeddings | A client for an Ollama-compatible endpoint and a fill-in function, merged. Checked against the owner's cluster from the container: bge-m3, 1,024 dimensions, about 40 ms a call when warm |
-| Tests | Unit: 590 tests, 588 pass, 2 skipped. In-world: 83 of 83 directly on Paper 26.1.2 and 83 of 83 through the bridge on Paper 26.4 in the last full run. One combat test has failed once after the test before it and passes alone (see the backlog). CI on GitHub runs the unit tests and the lint on every push |
+| Doors | Every door, trapdoor and gate is opened by name and shut behind the bot; an iron door is passed by its button, lever or plate, there and back. See the backlog for what is left (iron trapdoors, diagonal moves) |
+| Generated code | `!newAction` is on for the live bot by the owner's decision: sandboxed, under the block guard, refused to guests, 10 minutes at most. A program must check its own result and log `CHECK PASSED:` or `CHECK FAILED:`; one that does not is asked to, and a failed check is put right |
+| Storage | The record of chests per world, plans over many chests, labels by sign or by a framed item, a large chest room read in sections with its organising pattern, and reading, counting, storing and taking in the world: merged. The 21 commands and the plan runner are written and reviewed but **not merged**: the review found that two items of one name (an enchanted and a plain pickaxe) can be swapped, and that an interrupted plan forgets what the bot still carries. Both are being fixed first. See [design/storage.md](design/storage.md) |
+| Supply | Designed in [design/supply.md](design/supply.md): where the bot may take things from and how it gets what a job needs. The materials plan is built as logic (`src/fork/supply/`): the steps, chests, crafts, smelting, tools and sources for a list of wants. No command yet, and no permission zones yet |
+| Patrol | Designed in [design/patrol.md](design/patrol.md). The ground of an area and six route patterns (perimeter, lawnmower, spiral, waypoint round, random, frontier) are built as logic (`src/fork/patrol/`). Nothing walks them yet |
+| Learning a build | The analysis that tells a build from its surroundings and turns each doubt into a question is built as logic (`src/fork/templates/`). No command yet. See [design/structures.md](design/structures.md) |
+| Thinking depth | In work: the depth of thought follows the task, the bot says so while it thinks, and a long plan is kept in notes while the chat gets a summary |
+| Tests | Unit: 712 tests, 710 pass, 2 skipped. In-world: 100 of 100 through the bridge on Paper 26.4; 98 of 100 directly on Paper 26.1.2, where the two iron-door tests fail in a full run and pass alone and through the bridge (being diagnosed; nothing is pushed until it is green). CI on GitHub was green up to the push before these |
 
 ## Next
 
-1. **In hand:** biome names behind the bridge, iron doors, and the storage registry (Milestone 3, first of three jobs).
-2. **Iron doors**: the bot opens wooden doors, gates and trapdoors on its way and shuts them; a door worked by a button, lever or plate it cannot pass yet. Asked for by the owner on the first day.
-3. **Milestone 3** (storage), and the proposed additions in [roadmap.md](roadmap.md) (behaviour tests with the real model, resumable jobs, a report at login and others), in the order the owner picks.
+1. **In hand:** the item-safety fixes for storage and its commands; the cause of the two iron-door test failures on the direct test server; thinking depth.
+2. **Then, each a command layer over logic that is built:** `!materialsPlan` and the permission zones of [design/supply.md](design/supply.md) (`lumber`, `mine`, `build`, and named sources); the patrol walking job and its commands; learning a build with the owner, and building a copy with intelligent placement (Milestone 5).
+3. Jobs that survive an interruption, room survey and placing tools, farming, and the other additions in [roadmap.md](roadmap.md).
+
+Features are built as tools the model uses, not as scripts: see "What to build" in the project's `CLAUDE.md`.
 
 ## Known problems
 
