@@ -1,5 +1,6 @@
 // How long smeltItem waits on a furnace, against a made-up one on a made-up clock.
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
 import { smeltItem } from '../../src/agent/library/skills.js';
@@ -22,22 +23,23 @@ function setup({ seconds, emptied = false }) {
             return emptied ? cooked() % 1 : Math.min(1, cooked());
         },
         outputItem: () => !emptied && left > 0 && cooked() >= 1 ? ingot : null,
-        takeOutput: async () => {
+        takeOutput: () => {
             left--;
             since = Date.now();
-            return ingot;
+            return Promise.resolve(ingot);
         },
         inputItem: () => null,
         fuelItem: () => null,
         putFuel: async () => {},
-        putInput: async (type, metadata, count) => {
+        putInput: (type, metadata, count) => {
             left = count;
             since = Date.now();
+            return Promise.resolve();
         },
     };
     const bot = { output: '', entity: { position: new Vec3(0.5, 64, 0.5) }, interrupt_code: false,
         modes: { pause() {} }, inventory: { items: () => [raw, coal], slots: [raw, coal] }, lookAt: async () => {},
-        blockAt: () => null, openFurnace: async () => furnace, closeWindow: async () => {} };
+        blockAt: () => null, openFurnace: () => Promise.resolve(furnace), closeWindow: async () => {} };
     return { bot, block: { name: 'furnace', position: new Vec3(1, 64, 0) } };
 }
 
