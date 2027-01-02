@@ -48,7 +48,7 @@ function agentWith({ held = {}, chests, sources, near = [] } = {}) {
     };
 }
 
-const [command] = supplyCommands;
+const [command, get] = supplyCommands;
 const ask = (agent, items, template, prefer) => command.perform(agent, items, template, prefer);
 
 test('the list is written as for the other commands, and a bad one is answered with a sentence', () => {
@@ -126,4 +126,47 @@ test('it is a query, guests may ask, and what goes wrong is a sentence', () => {
     const broken = agentWith();
     broken.bot.version = 'nonsense';
     assert.match(ask(broken, { chest: 1 }), /^Could not plan the materials: /);
+});
+
+// an action manager that runs what it is given, as the agent's does
+const acting = (agent) => {
+    agent.bot.output = '';
+    agent.actions = { labels: [], async runAction(label, run) {
+        this.labels.push(label);
+        await run();
+        return { message: agent.bot.output };
+    } };
+    return agent;
+};
+
+test('getMaterials takes the arguments of the plan and whether to gather', async () => {
+    assert.deepEqual(buildCommand('!getMaterials', { items: 'chest 2', gather: true }).args,
+        [{ chest: 2 }, undefined, undefined, true]);
+    assert.match(buildCommand('!getMaterials', { items: 'chest 0' }).error, /1 or more/);
+    const agent = acting(agentWith());
+    for (const [items, template] of [[undefined, undefined], [{ chest: 1 }, 'plank']])
+        assert.match(await get.perform(agent, items, template), /^Give exactly one of items/);
+    assert.equal(await get.perform(agent, { unobtainium: 2 }), 'There is no item called unobtainium.');
+    assert.match(await get.perform(agent, { chest: 1.5 }), /^No plan could be made: /);
+    assert.match(await get.perform(agent, { chest: 1 }, undefined, 'glitter'), /^I know no wood or item/);
+    assert.match(await get.perform(agent, undefined, 'no_such'), /^Could not get the materials: /);
+    assert.equal(await get.perform(acting(agentWith({ held: { chest: 2 } })), { chest: 2 }),
+        'All of it is carried already: 2 chest.');
+    assert.deepEqual(agent.actions.labels, []);
+});
+
+test('getMaterials runs as an action, and gathers nothing unasked', async () => {
+    const agent = acting(agentWith());
+    const text = await get.perform(agent, { chest: 1 });
+    assert.deepEqual(agent.actions.labels, ['action:getMaterials']);
+    assert.match(text, /Not done\. I carry 0 of 1 chest\./);
+    assert.match(text, /Left to gather, which I do only with gather true: gather \d+ oak_log/);
+});
+
+test('getMaterials moves the bot and is the owner\'s alone', async () => {
+    assert.ok(isAction('!getMaterials'));
+    assert.match(refusalFor('!getMaterials', { role: 'guest', speaker: 'Alex', owners: ['Steve'] }),
+        /^Refused: Alex is a guest/);
+    // what goes wrong outside the action is a sentence too
+    assert.match(await get.perform(agentWith(), { chest: 1 }), /^Could not get the materials: /);
 });

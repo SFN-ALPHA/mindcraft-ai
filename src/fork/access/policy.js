@@ -76,6 +76,8 @@ export const POLICY = Object.freeze({
         '!planMove'], { guest: false, cannot: 'have me scan, count or plan the chest room' }),
     ...group(['!storeIn', '!takeFrom', '!runStoragePlan', '!storeItems', '!fetchItems'],
         { guest: false, cannot: 'have me move things in or out of the chest room' }),
+    // it takes from the chests, and may dig
+    ...group(['!getMaterials'], { guest: false, cannot: 'have me get materials out of the chests' }),
     ...group(['!labelChest', '!forgetChest', '!setStockTarget'],
         { guest: false, cannot: 'change how the chest room is kept' }),
     ...group(['!keepList', '!setKeepList'], { guest: false, cannot: 'see or change what I keep on myself' }),

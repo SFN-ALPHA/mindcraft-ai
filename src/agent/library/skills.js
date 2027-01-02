@@ -397,7 +397,7 @@ async function openFurnaceAt(bot, furnaceBlock) {
     }
 }
 
-export async function smeltItem(bot, itemName, num=1, furnace_block=null) {
+export async function smeltItem(bot, itemName, num=1, furnace_block=null, fuel_name=null) { // fork: fuel_name, the fuel a materials plan chose
     /**
      * Puts 1 coal in furnace and smelts the given item name, waits until the furnace runs out of fuel or input items.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
@@ -478,7 +478,9 @@ export async function smeltItem(bot, itemName, num=1, furnace_block=null) {
 
     // fuel the furnace
     if (!furnace.fuelItem()) {
-        let fuel = mc.getSmeltingFuel(bot);
+        // fork: the fuel asked for, counted over all its stacks
+        let fuel = fuel_name ? bot.inventory.items().filter(item => item.name === fuel_name).reduce((all, item) => (
+            { name: item.name, type: item.type, count: (all?.count ?? 0) + item.count }), null) : mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
             return await leave();

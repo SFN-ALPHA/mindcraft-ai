@@ -48,6 +48,9 @@ function choiceLine(choice, short) {
     return `${choice.chose} for ${choice.for.join(', ')}: ${choice.why}${others}`;
 }
 
+/** One step in the plan's words, for a report of what a job did or has left. */
+export const stepText = (step) => line(step, { stackSize: () => 64, short: true });
+
 // what is left out when the text is too long: how small a step is
 const size = (step) => step.kind === 'take' ? step.items.reduce((n, item) => n + item.count, 0) : step.count ?? 1;
 
