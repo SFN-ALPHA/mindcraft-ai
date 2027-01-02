@@ -63,7 +63,8 @@ export function reportText(view, { now, targets, byCategory = false, filter, lim
     const asked = filter ? catalog.parse(filter) : null;
     const word = filter ? asked.item ?? normalize(filter) : '';
     const wanted = (item) => !filter || item.includes(word)
-        || (!!asked.category && catalog.categoryOf(item) === asked.category);
+        || (!!asked.category && catalog.categoryOf(item) === asked.category)
+        || (!!asked.theme && catalog.isOf(item, { theme: asked.theme }));
 
     const oldest = Math.min(...counted.map(chest => view.stock[chest.id].at));
     const head = [`Storage: ${plural(chests.length, 'chest')}, ` + (counted.length === 0
@@ -97,9 +98,10 @@ export function reportText(view, { now, targets, byCategory = false, filter, lim
         note('Below target', Object.entries(targets).sort(([a], [b]) => byName(a, b)).flatMap(([key, target]) => {
             const want = catalog.resolve(key);
             if (!want) return [];
-            if (filter && !(want.item ? wanted(want.item) : want.category === asked.category)) return [];
+            const group = want.category ?? want.theme;
+            if (filter && !(want.item ? wanted(want.item) : group === (asked.category ?? asked.theme))) return [];
             const have = [...totals].reduce((sum, [item, count]) => sum + (catalog.isOf(item, want) ? count : 0), 0);
-            return have < target ? [`${want.item ?? spoken(want.category)} ${have} of ${target}`] : [];
+            return have < target ? [`${want.item ?? spoken(group)} ${have} of ${target}`] : [];
         }));
     }
     note('Wrong chest', wrong);
@@ -135,6 +137,10 @@ export function chestText(view, chests, { now, limit = REPORT_CHARS }) {
                 ? ' and changed since, so the free slots are not known.'
                 : `, ${plural(stock.free, 'free slot')}.`));
             if (Object.keys(stock.items).length === 0) head.push('It is empty.');
+            // the kinds of what is there more than one way, by the tags to ask for them with
+            for (const [name, kinds] of Object.entries(stock.variants ?? {})) {
+                head.push(`${name} kinds: ${some(kinds.map(({ tag, what, count }) => `#${tag} ${what} (${count})`))}.`);
+            }
         }
         const rows = Object.entries(stock?.items ?? {}).sort(([a], [b]) => byName(a, b));
         return capped(head, rows, share);

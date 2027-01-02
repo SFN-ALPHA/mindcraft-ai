@@ -7,6 +7,7 @@ import { plugin as pvp } from 'mineflayer-pvp';
 import { plugin as collectblock } from 'mineflayer-collectblock';
 import { plugin as autoEat } from 'mineflayer-auto-eat';
 import plugin from 'mineflayer-armor-manager';
+import { acceptingRefusal } from '../fork/hands.js'; // fork: who may use the hands
 import { startTickPhase } from './tick.js';
 import { sendTickEnds } from '../fork/tick_end.js'; // fork
 import { throttlePositionWrites } from '../fork/position_throttle.js'; // fork
@@ -107,7 +108,8 @@ export function initBot(username) {
     bot.loadPlugin(pvp);
     bot.loadPlugin(collectblock);
     bot.loadPlugin(autoEat);
-    bot.loadPlugin(armorManager); // auto equip armor
+    // fork: it equips from a timer, where a refusal of the hands would be nobody's to catch
+    bot.loadPlugin(acceptingRefusal(armorManager)); // auto equip armor
     bot.once('resourcePack', () => {
         bot.acceptResourcePack();
     });

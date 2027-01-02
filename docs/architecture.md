@@ -94,7 +94,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 
 - A long whisper is split at spaces into parts that each fit one chat message.
 - A reply with a command written as a tool call (`<tool_call>`, `<function=`) and no command block is not said. The model is told to write the command block, and asked again.
-- Text before a command that answers at once (queries, and the memory, base book, template and access commands) is neither said nor kept in history: the model states the outcome in its next reply. If that reply is empty, the first line of the command's result is said instead. The `*used ...*` note is still shown. Text before an action, `goToPlace` included, is said, as an acknowledgement. It is also said when the turn gets no next reply, as for a player's message while a goal runs.
+- Text before a command that answers at once (queries, and the memory, base book, template and access commands) is neither said nor kept in history: the model states the outcome in its next reply. If that reply is empty, the first line of the command's result is said instead. The `*used ...*` note is still shown. Text before an action, `goToPlace` and the storage runs included, is said, as an acknowledgement. It is also said when the turn gets no next reply, as for a player's message while a goal runs.
 
 ### Skills
 
@@ -113,11 +113,12 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | Upstream file | What the hook does | Calls into |
 | --- | --- | --- |
 | `settings.js` | Adds the settings `world` and `long_term_memory` | read by `src/fork/memory/service.js` |
-| `src/agent/agent.js` | Opens long-term memory, the base book and access control at start; installs the block guard when the bot is made; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; lets a guest's turn go past one answer while a goal runs; leaves weapon names out of death messages; paces chat and whispers; holds back the text ahead of a command that answers at once, and asks again for a command written as a tool call; gives each turn a thinking depth, and starts keeping the model loaded | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/access/service.js`, `src/fork/access/death.js`, `src/fork/chat.js`, `src/fork/thinking/service.js` |
+| `src/agent/agent.js` | Opens long-term memory, the base book, the storage registry and access control at start; installs the block guard when the bot is made and has the registry watch the chests that are closed; keeps meals out of a window that is in use; tells the model once about a recovery or failed backup; records whose turn it is (`current_speaker`, `current_turn`); hears only owners and guests, by the name the chat line gives; whispers a guest the answers to them; makes a guest's message wait for an answer being written; lets a guest's turn go past one answer while a goal runs; leaves weapon names out of death messages; paces chat and whispers; holds back the text ahead of a command that answers at once, and asks again for a command written as a tool call; gives each turn a thinking depth, and starts keeping the model loaded | `src/fork/memory/service.js`, `src/fork/base/book.js`, `src/fork/base/guard.js`, `src/fork/storage/service.js`, `src/fork/hands.js`, `src/fork/access/service.js`, `src/fork/access/death.js`, `src/fork/chat.js`, `src/fork/thinking/service.js` |
 | `src/agent/action_manager.js` | A stop can be told to end one action only, so that it does not end the next; each action's time limit starts clean | Nothing: the fix is in the file |
+| `src/agent/combat.js` | A passing blow draws no weapon while a window is open or on its way | `src/fork/hands.js` |
 | `src/agent/coder.js` | Holds a program that ran to checking its result, and reports every program that ran | `src/fork/code_check.js` |
-| `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for | `src/fork/commands/index.js`, `src/fork/access/service.js` |
-| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them; walks and `useDoor` know iron doors; copper chests count as chests; a barrel opens with a block on it; `openChest` takes a walk of the caller's own | `src/fork/base/guard.js`, `src/fork/doors.js`, `src/fork/storage/containers.js` |
+| `src/agent/commands/index.js` | Appends the fork's commands to the command list; checks every command against what a guest may run before it runs, and records who an action it starts is for; `isAction` counts the fork's commands that move the bot; item counts may name one kind of an item as `name#tag` | `src/fork/commands/index.js`, `src/fork/access/service.js` |
+| `src/agent/library/skills.js` | `collectBlock` says when it left blocks alone because a protected zone keeps them; walks and `useDoor` know iron doors; copper chests count as chests; a barrel opens with a block on it; `openChest` takes a walk of the caller's own; a fight goes on when no weapon can be drawn because a window is in use | `src/fork/base/guard.js`, `src/fork/doors.js`, `src/fork/storage/containers.js`, `src/fork/hands.js` |
 | `src/agent/library/world.js` | Names the biome from the list the server sends | `src/fork/biomes.js` |
 | `src/agent/commands/target.js` | The chest commands take a copper chest | `src/fork/storage/containers.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
@@ -126,7 +127,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL`; leaves `$MEMORY` and `$SELF_PROMPT` empty for a guest; gives each model call a thinking depth, which a newer message or a stop aborts | `src/fork/prompt_layout.js`, `src/fork/base/book.js`, `src/fork/access/service.js`, `src/fork/thinking/service.js` |
 | `src/models/lmstudio.js` | With a `thinking` block in the profile, streams the request at the depth of the call | `src/fork/thinking/service.js` |
 | `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/fork/restart_policy.js` |
-| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer | `src/fork/tick_end.js`, `src/fork/position_throttle.js` |
+| `src/utils/mcdata.js` | Reads `minecraft_version` when the bot is made; sends end-of-tick packets; throttles movement packets without holding back a teleport's answer; loads the armor manager so that a refused equip is not left unhandled | `src/fork/tick_end.js`, `src/fork/position_throttle.js`, `src/fork/hands.js` |
 
 Not every change outside `src/` has a marker. The full list of changed upstream files is `fork/deviations.json`.
 
@@ -169,7 +170,7 @@ See [design/access.md](design/access.md).
 
 ### Commands: `src/fork/commands/`
 
-`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!allowArea`, `!unmarkZone`, `!addRule`, `!removeRule`, `!setSource`, `!removeSource`, `!sources`, `!permissionsAt` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `build.js` defines `!placeExact`, `!identifyBuild`, `!repairPlan` and `!repairBuild`. `study.js` defines `!pointedAt`, `!studyBuild`, `!studyBox`, `!studyAnswer`, `!studyInfo`, `!studySave` and `!studyCancel`. `thinking.js` defines `!think`, `!thoughts` and `!thought`. `index.js` joins them into `forkCommands`. All of them are treated as queries.
+`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!allowArea`, `!unmarkZone`, `!addRule`, `!removeRule`, `!setSource`, `!removeSource`, `!sources`, `!permissionsAt` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `build.js` defines `!placeExact`, `!identifyBuild`, `!repairPlan` and `!repairBuild`. `study.js` defines `!pointedAt`, `!studyBuild`, `!studyBox`, `!studyAnswer`, `!studyInfo`, `!studySave` and `!studyCancel`. `thinking.js` defines `!think`, `!thoughts` and `!thought`. `storage.js` defines the chest room's commands, listed in [design/storage.md](design/storage.md#the-commands). `index.js` joins them into `forkCommands`. They are treated as queries, except those named in `SLOW_FORK_COMMANDS` (`src/fork/chat.js`), which move the bot and count as actions.
 
 ### Structure templates: `src/fork/templates/`
 
@@ -197,15 +198,17 @@ See [design/thinking.md](design/thinking.md).
 
 ### Storage: `src/fork/storage/`
 
-The record of the chest room: which chests there are, how they are labelled, what was in them at the last count, and what should be kept in stock. Where an item goes is decided by rules in code, not by the model. **The storage commands and the exact-item move engine are not merged yet**, so of all this the running bot uses only `containers.js`.
+The record of the chest room: which chests there are, how they are labelled, what was in them at the last count, and what should be kept in stock. Where an item goes is decided by rules in code, not by the model.
 
-- `registry.js` (`StorageRegistry`) keeps one JSON file per world, with the same habits as the base book.
+- `registry.js` (`StorageRegistry`, `agent.storage`) keeps one JSON file per world, with the same habits as the base book. `service.js` opens it for the agent and records every registered chest that is closed, whatever opened it.
 - `labels.js` says what a word on a sign or in a request means, from `categories.json` and `themes.json`. `meaning.js` says what a chest's label means: an item in a frame is judged against what was counted.
 - `plans.js` picks where items go and come from. `moves.js` plans the walks to count, tidy and move. Plans change nothing.
 - `room.js` divides a large room into sections by where the chests are. `patterns.js` suggests what an unlabelled chest is for.
 - `report.js` and `overview.js` put the record into short text.
 - `containers.js` is the one definition of which blocks are chests and barrels.
-- `world.js` is the only file that touches the game: it finds containers and their labels, counts them, and moves items in and out. It neither digs nor places.
+- `world.js` finds containers and their labels, counts them, and opens them to move items. It neither digs nor places.
+- `stacks.js` moves exact stacks, slot by slot, on all a stack carries, and counts nothing as moved until the server has sent the window back. `carry.js` walks a plan or an audit over many chests and remembers what is carried for it.
+- `src/fork/hands.js` keeps equipping, dropping and eating out of a window that is in use, since mineflayer would send those clicks into it.
 
 See [design/storage.md](design/storage.md).
 
@@ -269,7 +272,7 @@ Each bot writes under `bots/<name>/`:
 | `templates/` | Structure templates, captured, studied or imported. Deleted ones go to `templates/.trash/` |
 | `base/<world>.json` | The base book of each world |
 | `thoughts/<world>.json` | The newest 30 long thoughts of each world |
-| `storage/<world>.json` | The storage record of each world. Nothing in the running bot writes it yet |
+| `storage/<world>.json` | The storage record of each world |
 | `access.json` | The guests the owner has let in, and until when |
 | `action-code/` | Generated code |
 | `logs/` | Every prompt and answer, when `log_all_prompts` is on |
@@ -297,7 +300,7 @@ Details are in [tests/README.md](../tests/README.md). The in-world tests build i
 
 | I want to... | Look at or add |
 | --- | --- |
-| Add a command | A new object in `src/fork/commands/` (a new file is added to its `index.js`), with unit tests, and a line in `POLICY` in `src/fork/access/policy.js` saying whether a guest may run it. Its docs reach the model automatically. Fork commands count as queries: one that moves the bot must run through `agent.actions.runAction`, and `isAction` in `src/agent/commands/index.js` will not know it is an action. Add a slow one to `SLOW_FORK_COMMANDS` in `src/fork/chat.js`, so that the text before it is still said |
+| Add a command | A new object in `src/fork/commands/` (a new file is added to its `index.js`), with unit tests, and a line in `POLICY` in `src/fork/access/policy.js` saying whether a guest may run it. Its docs reach the model automatically. A fork command that moves the bot must run through `agent.actions.runAction` and be named in `SLOW_FORK_COMMANDS` in `src/fork/chat.js`, which `isAction` reads; the others count as queries |
 | Add a prompt placeholder | `replaceStrings` in `src/models/prompter.js`, above the `$RECALL` block, which stays last. If it changes between turns, add it to `PER_TURN` in `src/fork/prompt_layout.js` and use it in `conversing_context` |
 | Change how the bot talks | `profiles/jarvis.json`; see [design/persona.md](design/persona.md) |
 | Change how deep the model thinks | The `thinking` block of the profile for the request fields; the word lists and `THINK_AFTER` in `src/fork/thinking/depth.js` for which level |

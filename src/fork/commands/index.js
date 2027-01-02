@@ -4,9 +4,10 @@ import { templateCommands } from './templates.js';
 import { memoryCommands } from './memory.js';
 import { baseCommands } from './base.js';
 import { accessCommands } from './access.js';
+import { storageCommands } from './storage.js';
 import { thinkingCommands } from './thinking.js';
 import { studyCommands } from './study.js';
 import { buildCommands } from './build.js';
 
 export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands, ...accessCommands,
-    ...thinkingCommands, ...studyCommands, ...buildCommands];
+    ...thinkingCommands, ...studyCommands, ...buildCommands, ...storageCommands];

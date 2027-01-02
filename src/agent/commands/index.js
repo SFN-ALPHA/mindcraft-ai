@@ -3,6 +3,7 @@ import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { forkCommands } from '../../fork/commands/index.js'; // fork: commands this fork adds
 import { refusal } from '../../fork/access/service.js'; // fork: what a guest may run
+import { SLOW_FORK_COMMANDS } from '../../fork/chat.js'; // fork: which of the fork's commands move the bot
 import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from './target.js';
 
 // Commands are kept by their name with a "!" in front, as players type them. The models write them without.
@@ -53,7 +54,8 @@ export function commandExists(commandName) {
 
 export function isAction(name) {
     name = withBang(name);
-    return actionsList.find(action => action.name === name) !== undefined;
+    // fork: those of the fork that move the bot are actions too
+    return actionsList.find(action => action.name === name) !== undefined || SLOW_FORK_COMMANDS.includes(name);
 }
 
 /**
@@ -121,7 +123,7 @@ const fixItemName = (name) => name.endsWith('plank') || name.endsWith('seed') ? 
  * "oak_log 5, cobblestone 32" is taken too, which is what a form field gives.
  * @returns {{value: Object<string, number>} | {error: string}}
  */
-function convertItemCounts(commandName, name, value) {
+function convertItemCounts(commandName, name, value, kinds) {
     const wanted = `Param '${name}' of ${commandName} must be an object of item names and how many of each, like {"oak_log": 5, "cobblestone": 32}`;
     let counts = value;
     if (typeof counts === 'string') {
@@ -131,7 +133,7 @@ function convertItemCounts(commandName, name, value) {
         } else {
             counts = {};
             for (const part of text.split(',').map(part => part.trim()).filter(part => part !== '')) {
-                const match = part.match(/^["']?(\w+)["']?\s*[:=\s]\s*(-?[\d.]+)$/);
+                const match = part.match(/^["']?(\w+(?:#\w+)?)["']?\s*[:=\s]\s*(-?[\d.]+)$/); // fork: name#tag
                 if (!match)
                     return { error: `${wanted}, but was given ${JSON.stringify(value)}.` };
                 counts[match[1]] = (counts[match[1]] ?? 0) + Number(match[2]);
@@ -143,9 +145,14 @@ function convertItemCounts(commandName, name, value) {
     const checked = {};
     for (let [item, count] of Object.entries(counts)) {
         const given = count;
-        item = fixItemName(item.trim());
+        const [word, tag] = item.trim().split('#'); // fork: storage asks for one kind of an item as name#tag
+        // fork: a command that goes by name alone would look for an item of that very name
+        if (tag && !kinds)
+            return { error: `${commandName} takes item names alone, not a tag like #${tag}: only the storage commands tell one kind of an item from another.` };
+        item = fixItemName(word);
         if (getItemId(item) == null)
             return { error: `Invalid item type: ${item}.` };
+        if (tag) item = `${item}#${tag}`; // fork
         if (typeof count === 'string' && count.trim() !== '')
             count = Number(count.trim());
         if (typeof count !== 'number' || !Number.isInteger(count) || count < 1)
@@ -214,7 +221,7 @@ function convertArg(command, name, param, value) {
             return { value: arg };
         }
         case 'ItemCounts':
-            return convertItemCounts(commandName, name, value);
+            return convertItemCounts(commandName, name, value, param.kinds); // fork
         case 'Target':
             return convertTarget(commandName, name, param, value);
         default:

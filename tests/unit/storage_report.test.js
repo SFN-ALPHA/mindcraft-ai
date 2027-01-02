@@ -135,3 +135,14 @@ test('the default keep list holds tools and armour, not blocks of the same endin
     for (const item of ['golden_apple', 'wheat', 'rotten_flesh', 'bowl', 'waxed_copper_block'])
         assert.equal(kept(item), undefined, item);
 });
+
+test('a theme can be a target and a filter', () => {
+    const registry = storeroom();
+    registry.setTarget('farming', 500);
+    assert.match(registry.report(), /Below target: .*farming \d+ of 500/);
+    const farming = registry.report({ filter: 'farming' });
+    assert.match(farming, /Below target: .*farming \d+ of 500/);
+    assert.match(farming, /^wheat 64$/m);
+    assert.doesNotMatch(farming, /Nothing stored matches|^cobblestone/m);
+    assert.doesNotMatch(registry.report({ filter: 'stone' }), /farming/);
+});

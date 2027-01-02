@@ -17,6 +17,8 @@ import { log, validateNameFormat, handleDisconnection } from './connection_handl
 import { AgentMemory } from '../fork/memory/service.js'; // fork: long-term memory
 import { BaseBook } from '../fork/base/book.js'; // fork: the base book
 import { installGuard } from '../fork/base/guard.js'; // fork: protected zones
+import { openStorage, watchChests } from '../fork/storage/service.js'; // fork: the chest room registry
+import { guardMeals } from '../fork/hands.js'; // fork: who may use the hands
 import { Access, taking } from '../fork/access/service.js'; // fork: who the bot listens to
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
 import { splitWhisper, splitChat, paced, pacedWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
@@ -64,6 +66,7 @@ export class Agent {
         
         this.memory = await AgentMemory.start(this); // fork: long-term memory
         this.base = BaseBook.open(this); // fork: the base book: places, zones and standing rules
+        this.storage = openStorage(this); // fork: which chests there are and what is in them
         this.access = Access.start(this); // fork: the guests the owner has let in, and what they may do
         this.history = new History(this);
         this.coder = new Coder(this);
@@ -82,6 +85,8 @@ export class Agent {
         // fork: nothing is dug or placed in a protected zone, and a guest's errand digs and builds no way through and uses no work area
         installGuard(this.bot, () => this.base.guardZones(),
             { mayTunnel: () => !this.access.guestWork(), mayUseWorkAreas: () => this.access.mayUseWorkAreas() });
+        // fork: whatever opens a chest, the registry learns what is in it; a window is its action's until that ends
+        watchChests(this.bot, this.storage, () => this.actions.executing ? this.actions.currentActionFn : null);
         watchAggro(this.bot);
         installReflexes(this.bot);
         
@@ -215,6 +220,7 @@ export class Agent {
         // (z1) not in a fight. A meal takes the sword out of the hand and stands the bot still for 1.6 s, and the
         // auto-eat started one at 14 food with a zombie in its face. It waits until nothing hostile is in reach
         // and no fight is on; a bot that is starving eats all the same
+        guardMeals(this.bot); // fork: no meal into a window that is in use
         const eat = this.bot.autoEat.eat;
         this.bot.autoEat.eat = async (...args) => {
             const bot = this.bot;

@@ -5,8 +5,10 @@
 
 import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
-import { goToPosition, openChest, roomFor } from '../../agent/library/skills.js';
+import { goToPosition, openChest } from '../../agent/library/skills.js';
+import { freeHands, takeHands } from '../hands.js';
 import { isChestLike, joins, pairs } from './containers.js';
+import { closeChest, closeStray, contents, moveStacks, takeOff } from './stacks.js';
 
 const SIDES = { north: [0, 0, -1], east: [1, 0, 0], south: [0, 0, 1], west: [-1, 0, 0] };
 const UP = [0, 1, 0];
@@ -14,6 +16,10 @@ const UP = [0, 1, 0];
 const MAX_BOX = 100_000;
 // how near a container without a sign must be, for an item frame on it to be sure to have been sent to the bot
 const FRAME_SIGHT = 32;
+// the side of the pieces a large area is read in: small enough that a few steps bring one wholly within sight
+const TILE = 16;
+// frames and what is in them arrive a moment after the bot does
+const SETTLE_TICKS = 15;
 const REACH = 4;
 const STALL_MS = 15_000;
 
@@ -77,12 +83,14 @@ function signsFor(read, cells, facing) {
     return [...onIt, ...above, ...onBlockAbove];
 }
 
-// frames: [{ cell, support, item, front }], the cell the frame is in and the block it hangs on
-function frameFor(frames, cells, facing) {
-    const held = frames.filter(frame => frame.item
-        && cells.some(cell => same(frame.support, cell) || same(frame.cell, plus(cell, UP))));
+// The frame that labels a container, or undefined. One with nothing in it is still said, since its item may only not
+// have arrived. frames: [{ cell, support, item }], the cell the frame is in and the block it hangs on
+function frameFor(read, frames, cells, facing) {
+    // one directly above that hangs on another container is that one's, as in chests that step up like stairs
+    const held = frames.filter(frame => cells.some(cell => same(frame.support, cell)
+        || (same(frame.cell, plus(cell, UP)) && !isContainer(read(...frame.support)))));
     const front = (frame) => SIDES[facing] && cells.some(cell => same(frame.cell, plus(cell, SIDES[facing]))) ? 1 : 0;
-    return held.sort((a, b) => front(b) - front(a))[0]?.item ?? null;
+    return held.sort((a, b) => !!b.item - !!a.item || front(b) - front(a))[0];
 }
 
 /**
@@ -91,7 +99,9 @@ function frameFor(frames, cells, facing) {
  * @param box [[x, y, z], [x, y, z]], inclusive, in any order
  * @param options dimension, for the entries; frames: the item frames about; framesSeen: whether a frame at a cell
  *   would be known of
- * @returns { containers: [{ positions, dimension, kind, label }], complete }, complete if all of the box was loaded.
+ * @returns { containers: [{ positions, dimension, kind, label, source }], complete }, complete if all of the box was
+ *   loaded. `source` is 'sign', or 'frame' when the label is the name of the item in a frame (null if the frame has
+ *   none to be seen), or null with no sign or frame.
  *   A container whose other half or labels were not loaded is left out, so that its label is not taken for gone
  */
 export function collectContainers(read, box, { dimension, frames = [], framesSeen = () => true } = {}) {
@@ -130,16 +140,108 @@ export function collectContainers(read, box, { dimension, frames = [], framesSee
         }
         const facing = block.properties?.facing;
         let label = signsFor(read, cells, facing).map(sign => labelLine(sign.text)).find(Boolean) ?? null;
+        let source = label && 'sign';
         if (!label) {
             if (!cells.every(framesSeen)) {
                 complete = false;
                 continue;
             }
-            label = frameFor(frames, cells, facing);
+            const frame = frameFor(read, frames, cells, facing);
+            label = frame?.item ?? null;
+            source = frame ? 'frame' : null;
         }
-        containers.push({ positions: cells, dimension, kind: block.name, label });
+        // the registry reads a framed item against what is in the chest, so it has to be told which is which
+        containers.push({ positions: cells, dimension, kind: block.name, label, source });
     }
     return { containers, complete };
+}
+
+// ---- an area too large to be read from one spot ----
+
+const ends = (box, i) => [Math.min(box[0][i], box[1][i]), Math.max(box[0][i], box[1][i])];
+const volumeOf = (box) => [0, 1, 2].reduce((size, i) => size * (Math.abs(box[0][i] - box[1][i]) + 1), 1);
+
+// [low, high] cut into even spans of at most TILE
+function spans([low, high]) {
+    const length = high - low + 1;
+    const count = Math.ceil(length / TILE);
+    return Array.from({ length: count }, (_, i) =>
+        [low + Math.round(i * length / count), low + Math.round((i + 1) * length / count) - 1]);
+}
+
+// from the end nearer to where the bot is
+const fromNearer = (list, at) =>
+    Math.abs(at - list[0][0]) <= Math.abs(at - list.at(-1)[1]) ? list : [...list].reverse();
+
+/**
+ * A box cut into pieces to be read one by one, in the order of one pass over it: along the longer side, to and fro
+ * across the shorter one.
+ * @returns [{ box, point: [x, z], near }]: standing within `near` of the point, all of the piece is within sight
+ */
+export function scanTiles(box, [x, z]) {
+    const along_x = ends(box, 0)[1] - ends(box, 0)[0] >= ends(box, 2)[1] - ends(box, 2)[0];
+    const major = fromNearer(spans(ends(box, along_x ? 0 : 2)), along_x ? x : z);
+    const minor = fromNearer(spans(ends(box, along_x ? 2 : 0)), along_x ? z : x);
+    const [bottom, top] = ends(box, 1);
+    return major.flatMap((long, i) => (i % 2 === 0 ? minor : [...minor].reverse()).map(short => {
+        const [xs, zs] = along_x ? [long, short] : [short, long];
+        const half = Math.hypot(xs[1] - xs[0], zs[1] - zs[0]) / 2;
+        return { box: [[xs[0], bottom, zs[0]], [xs[1], top, zs[1]]],
+            point: [Math.round((xs[0] + xs[1]) / 2), Math.round((zs[0] + zs[1]) / 2)],
+            near: Math.floor(FRAME_SIGHT - half - 3) };
+    }));
+}
+
+/** Whether all of a box is near enough to [x, z] to be sure of the item frames in it. */
+export function inSight(box, [x, z]) {
+    // a block to spare, for the other half of a double chest that sticks out
+    return ends(box, 0).every(a => ends(box, 2).every(b => Math.hypot(a - x, b - z) <= FRAME_SIGHT - 1));
+}
+
+/** One entry per container of several readings, a label that was read winning over none, in the order of a reading. */
+export function mergeContainers(containers) {
+    const taken = new Map();
+    const found = new Set();
+    for (const one of containers) {
+        const cells = one.positions.map(cell => cell.join(' '));
+        const before = cells.map(cell => taken.get(cell)).find(Boolean);
+        if (before && (before.label || !one.label)) continue;
+        if (before) found.delete(before);
+        found.add(one);
+        for (const cell of cells) taken.set(cell, one);
+    }
+    const order = ({ positions: [[x, y, z]] }) => [y, x, z];
+    return [...found].sort((a, b) => order(a).reduce((sum, n, i) => sum || n - order(b)[i], 0));
+}
+
+/**
+ * Reads the pieces of scanTiles, walking to those that are out of sight. Each is walked to once at most.
+ * @param options position: () => [x, z]; read: (box) => { containers, complete }; walk: async (point, near) => whether
+ *   it got there; stopped: () => boolean
+ * @returns { containers, complete, unreached: [[x, z]], stopped }, complete only if every piece was read in full from
+ *   within sight
+ */
+export async function sweep(tiles, { position, read, walk, stopped = () => false }) {
+    const unread = new Set(tiles);
+    const containers = [];
+    const failed = [];
+    const look = () => {
+        for (const tile of unread) {
+            if (!inSight(tile.box, position())) continue;
+            const result = read(tile.box);
+            containers.push(...result.containers);
+            if (result.complete) unread.delete(tile);
+        }
+    };
+    look();
+    for (const tile of tiles) {
+        if (stopped()) break;
+        if (!unread.has(tile)) continue;
+        if (!await walk(tile.point, tile.near)) failed.push(tile);
+        look();
+    }
+    return { containers: mergeContainers(containers), complete: unread.size === 0, stopped: stopped(),
+        unreached: failed.filter(tile => unread.has(tile)).map(tile => tile.point) };
 }
 
 // ---- the game ----
@@ -156,7 +258,7 @@ function blockReader(bot) {
     };
 }
 
-// the item frames the bot has been told of, with what is in them
+// the item frames the bot has been told of, with what is in them, or null for none
 function itemFrames(bot) {
     // the Direction of the game, by its number
     const directions = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
@@ -167,7 +269,7 @@ function itemFrames(bot) {
         const item = held?.itemCount > 0 ? bot.registry.items[held.itemId]?.name : null;
         // a frame facing south is not said to, that being the default
         const facing = directions[entity.metadata?.[keys.indexOf('direction')] ?? 3];
-        if (!item || !facing) return [];
+        if (!facing) return [];
         const cell = entity.position.floored().toArray();
         return [{ cell, support: plus(cell, facing.map(n => n === 0 ? 0 : -n)), item }];
     });
@@ -183,8 +285,7 @@ export function findContainers(bot, box, dimension = dimensionOf(bot)) {
     try {
         const wanted = String(dimension).replace(/^minecraft:/, '');
         if (wanted !== dimensionOf(bot)) return failed(`I am not in the ${wanted}, so I can't see the chests there.`);
-        const volume = [0, 1, 2].reduce((size, i) => size * (Math.abs(box[0][i] - box[1][i]) + 1), 1);
-        if (!(volume <= MAX_BOX)) return failed(`That box is too big to read: ${MAX_BOX} blocks is the most.`);
+        if (!(volumeOf(box) <= MAX_BOX)) return failed(`That box is too big to read: ${MAX_BOX} blocks is the most.`);
         const me = bot.entity.position;
         return collectContainers(blockReader(bot), box, {
             dimension: wanted,
@@ -197,17 +298,58 @@ export function findContainers(bot, box, dimension = dimensionOf(bot)) {
     }
 }
 
-// Walks to where a side of one of the blocks can be seen and reached. Not goToPosition, which digs or builds a way
-// when there is none: doors and ladders are the pathfinder's, everything else stays as it is.
+const flat = (bot) => [bot.entity.position.x, bot.entity.position.z];
+
+/** Whether part of the box is too far from where the bot stands for one look to be sure of it. */
+export function needsWalk(bot, box) {
+    // one that is too big is answered by findContainers
+    return volumeOf(box) <= MAX_BOX && !scanTiles(box, flat(bot)).every(tile => inSight(tile.box, flat(bot)));
+}
+
+/**
+ * As findContainers, for a box that reaches beyond sight: walks the bot through it without digging or building.
+ * @returns { containers, complete, unreached: [[x, z]], stopped }, and `error` if it could not be read
+ */
+export async function surveyContainers(bot, box, dimension = dimensionOf(bot)) {
+    let error = null;
+    const read = (part) => {
+        const result = findContainers(bot, part, dimension);
+        error ??= result.error ?? null;
+        return result;
+    };
+    const walk = async ([x, z], near) => {
+        const arrived = bot.modes?.isOn('cheat')
+            ? await goToPosition(bot, x, bot.entity.position.y, z, near)
+            : await walkCarefully(bot, new pf.goals.GoalNearXZ(x, z, near));
+        await bot.waitForTicks(SETTLE_TICKS);
+        return arrived;
+    };
+    try {
+        const result = await sweep(scanTiles(box, flat(bot)),
+            { position: () => flat(bot), read, walk, stopped: () => !!bot.interrupt_code });
+        return { ...result, ...(error && { error }) };
+    } catch (err) {
+        console.warn('Could not look through the area:', err);
+        return { containers: [], complete: false, unreached: [], stopped: !!bot.interrupt_code,
+            error: `I could not look for chests: ${err.message}.` };
+    }
+}
+
+// Walks to where a side of one of the blocks can be seen and reached.
 async function walkTo(bot, cells) {
     if (bot.modes?.isOn('cheat')) return await goToPosition(bot, cells[0].x, cells[0].y, cells[0].z, 2);
+    return await walkCarefully(bot, new pf.goals.GoalCompositeAny(
+        cells.map(cell => new pf.goals.GoalLookAtBlock(cell, bot.world, { reach: REACH }))));
+}
+
+// Not goToPosition, which digs or builds a way when there is none: doors and ladders are the pathfinder's, everything
+// else stays as it is.
+async function walkCarefully(bot, goal) {
     const movements = new pf.Movements(bot);
     movements.canDig = false;
     movements.allow1by1towers = false;
     movements.scafoldingBlocks = [];
     movements.neverTrample = true;
-    const goal = new pf.goals.GoalCompositeAny(
-        cells.map(cell => new pf.goals.GoalLookAtBlock(cell, bot.world, { reach: REACH })));
     const before = bot.pathfinder.movements;
     let last = bot.entity.position.clone();
     let since = Date.now();
@@ -240,7 +382,8 @@ async function walkTo(bot, cells) {
     }
 }
 
-// goes to a container and opens it: { window } or { error }
+// goes to a container and opens it: { window } or { error }, with code 'gone' or 'reshaped' if the chest on record
+// is not what stands there
 async function openAt(bot, positions) {
     const cells = positions.map(position => new Vec3(...position));
     const where = `at ${positions[0].join(' ')}`;
@@ -248,21 +391,29 @@ async function openAt(bot, positions) {
     const changed = () => {
         const block = bot.blockAt(cells[0]);
         if (!block) return null;
-        if (!isContainer(block)) return `There is no chest or barrel ${where} any more.`;
+        const reshaped = { code: 'reshaped',
+            error: `The chest ${where} is not the shape it was, so the room needs scanning again.` };
+        if (!isContainer(block)) {
+            // the other half of a double chest may still stand, with its things
+            const others = cells.slice(1).map(cell => bot.blockAt(cell));
+            if (others.some(other => !other || isContainer(other))) return reshaped;
+            return { code: 'gone', error: `There is no chest or barrel ${where} any more.` };
+        }
         const offset = halfOffset({ name: block.name, properties: block.getProperties() });
         const now = offset ? [positions[0], plus(positions[0], offset)] : [positions[0]];
-        if (now.length !== positions.length || !now.every(cell => positions.some(p => same(p, cell))))
-            return `The chest ${where} is not the shape it was, so the room needs scanning again.`;
+        if (now.length !== positions.length || !now.every(cell => positions.some(p => same(p, cell)))) return reshaped;
         return null;
     };
-    let error = changed();
-    if (error) return { error };
+    let wrong = changed();
+    if (wrong) return wrong;
     const arrived = await walkTo(bot, cells);
     if (bot.interrupt_code) return { error: `I was stopped before I could open the chest ${where}.` };
     const block = bot.blockAt(cells[0]);
-    error = changed();
-    if (error) return { error };
+    wrong = changed();
+    if (wrong) return wrong;
     if (!arrived || !block) return { error: `I could not get to the chest ${where} without digging or building.` };
+    // from here a window is on its way, and then it is this visit's
+    await takeHands(bot);
     // openChest says what is wrong the way skills do, in bot.output: taken from there for the answer
     const mark = bot.output.length;
     const window = await openChest(bot, block, async () => {});
@@ -271,92 +422,56 @@ async function openAt(bot, positions) {
     return window ? { window } : { error: said || `The chest ${where} did not open.` };
 }
 
-// a move that fails part way leaves a stack on the cursor: it goes back where it came from, into an empty slot
-async function putBack(bot, window, from, to) {
-    if (!window.selectedItem) return;
-    for (let slot = from; slot < to; slot++) {
-        if (window.slots[slot]) continue;
-        await bot.clickWindow(slot, 0, 0);
-        return;
-    }
-}
-
 async function withContainer(bot, positions, use) {
     let window = null;
+    let result;
     try {
+        await closeStray(bot);
         const opened = await openAt(bot, positions);
-        if (!opened.window) return { ok: false, error: opened.error };
+        if (!opened.window) return { ok: false, error: opened.error, ...(opened.code && { code: opened.code }) };
         window = opened.window;
-        return { ok: true, ...await use(window) };
+        result = { ok: true, ...await use(window) };
+        return result;
     } catch (err) {
         console.warn('Could not use a chest:', err);
         return { ok: false, error: `Something went wrong with the chest at ${positions?.[0]?.join(' ')}: ${err.message}.` };
     } finally {
         if (window) {
             try {
-                window.close();
-                // the inventory takes on what the window held as it closes
-                await bot.waitForTicks(2);
+                // after a run cut short the inventory is asked for, so that what has left it can be counted
+                const fresh = await closeChest(bot, window, { check: !!result?.broken });
+                if (result?.broken) result.fresh = fresh;
             } catch (err) {
                 console.warn('Could not close a chest:', err);
             }
         }
+        freeHands(bot);
     }
 }
 
-// what recordAudit takes: the container's own slots, those that hold something
-const contents = (window) => ({
-    size: window.inventoryStart,
-    slots: window.containerItems().map(({ name, count, stackSize }) => ({ name, count, stackSize })),
-});
-
-const countOf = (stacks, name) => stacks.filter(stack => stack.name === name).reduce((sum, stack) => sum + stack.count, 0);
-
 /** Opens a container and counts it: { ok: true, size, slots: [{ name, count, stackSize }] } or { ok: false, error }. */
 export async function countContainer(bot, positions) {
-    return await withContainer(bot, positions, contents);
+    return await withContainer(bot, positions, (window) => contents(window, bot.registry));
 }
 
-async function move(bot, positions, items, deposit) {
-    return await withContainer(bot, positions, async (window) => {
-        const moved = {};
-        const chest = () => [window.containerItems(), 0, window.inventoryStart];
-        const held = () => [window.items(), window.inventoryStart, window.inventoryEnd];
-        const [source, target] = deposit ? [held, chest] : [chest, held];
-        for (const [name, asked] of Object.entries(items)) {
-            if (bot.interrupt_code) break;
-            const item = bot.registry.itemsByName[name];
-            if (!item) continue;
-            const before = countOf(source()[0], name);
-            const [stacks, from, to] = target();
-            // only what fits is moved
-            const count = Math.min(asked, before, roomFor(stacks, to - from - stacks.length, name, item.stackSize));
-            if (!(count > 0)) continue;
-            try {
-                await window[deposit ? 'deposit' : 'withdraw'](item.id, null, count);
-            } catch (err) {
-                console.warn(`Could not move all of the ${name}:`, err.message);
-            }
-            await putBack(bot, window, source()[1], source()[2]);
-            // the server puts right a move it did not accept, which takes a moment
-            await bot.waitForTicks(4);
-            const gone = before - countOf(source()[0], name);
-            if (gone > 0) moved[name] = gone;
-        }
-        return { moved, audit: contents(window) };
-    });
+async function move(bot, positions, items, options) {
+    // until then the inventory does not show what is carried
+    await closeStray(bot);
+    if (options.exact) await takeOff(bot, options.exact);
+    return await withContainer(bot, positions, async (window) => await moveStacks(bot, window, items, options));
 }
 
 /**
  * Puts items from the inventory into a container, as far as they are held and fit.
  * @param items { name: count }
- * @returns { ok: true, moved: { name: count }, audit: { size, slots } } or { ok: false, error }
+ * @param options as moveStacks in stacks.js takes: wanted, and exact for the very stacks to put in
+ * @returns { ok: true, ...what moveStacks tells } or { ok: false, error, code }
  */
-export async function depositInto(bot, positions, items) {
-    return await move(bot, positions, items, true);
+export async function depositInto(bot, positions, items, options) {
+    return await move(bot, positions, items, { ...options, deposit: true });
 }
 
 /** Takes items out of a container, as far as they are there and can be carried. As depositInto. */
-export async function withdrawFrom(bot, positions, items) {
-    return await move(bot, positions, items, false);
+export async function withdrawFrom(bot, positions, items, options) {
+    return await move(bot, positions, items, { ...options, deposit: false });
 }

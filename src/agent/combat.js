@@ -2,6 +2,7 @@ import * as skills from './library/skills.js';
 import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import { say, execute } from './modes.js'; // (modes.js imports this file too: neither uses the other until a mode updates)
+import { handsBusy } from '../fork/hands.js'; // fork: who may use the hands
 
 // (z1) What to do about the enemies around the bot is one decision, and three modes act on it:
 //   self_preservation  gets the bot away: when it is too hurt to fight on, has nothing to fight with, or is shot
@@ -251,10 +252,11 @@ export async function actOnCombat(mode, agent) {
 export const TRAVEL = ['action:goTo', 'action:moveAway', 'action:goToSurface'];
 
 /** One hit on a mob within reach, with the best weapon carried, without turning or stopping what the bot is doing. */
-async function strike(bot, entity) {
+export async function strike(bot, entity) { // fork: exported for its test
     try {
         // the hand is left alone while the pathfinder digs or builds with it
-        if (!bot.targetDigBlock && !bot.pathfinder.isBuilding()) {
+        // fork: and while a window is open or on its way, which drawing a weapon would close or be refused for
+        if (!bot.currentWindow && !handsBusy(bot) && !bot.targetDigBlock && !bot.pathfinder.isBuilding()) {
             const items = bot.inventory.items();
             const weapon = skills.bestWeapon(bot, false);
             if (weapon && bot.heldItem?.type !== weapon.type) await bot.equip(weapon, 'hand');

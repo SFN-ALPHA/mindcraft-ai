@@ -80,8 +80,10 @@ export function bestWeapon(bot, tools = true) {
 
 async function equipHighestAttack(bot) {
     const weapon = bestWeapon(bot);
-    if (weapon && bot.heldItem !== weapon)
-        await bot.equip(weapon, 'hand');
+    if (weapon && bot.heldItem !== weapon) {
+        // fork: with the hands refused for a window in use the fight goes on with what they hold
+        await bot.equip(weapon, 'hand').catch(err => { if (!err.handsBusy) throw err; });
+    }
 }
 
 // ---- windows: chests, furnaces, crafting tables (y1d) ----

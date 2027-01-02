@@ -4,23 +4,25 @@
 // understood is never written over. It touches neither the game nor a model.
 // No method throws: they answer { ok: true, ... } or { ok: false, error }, and the reports answer a sentence.
 
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import agent_settings from '../../agent/settings.js';
 import { WORLD_NAME } from '../memory/service.js';
 import { Catalog, normalize, spoken } from './labels.js';
-import { frameItem, meaningOf, readFrame } from './meaning.js';
+import { frameItem, keptReading, meaningOf, readFrame, saidLabel } from './meaning.js';
 import { auditPlan, movePlan, tidyPlan } from './moves.js';
 import { overviewText, sectionText, whereIsText } from './overview.js';
 import { suggestLabels, suggestText } from './patterns.js';
 import { DEFAULT_KEEP, fetchPlan, number, storePlan } from './plans.js';
 import { chestText, reportText } from './report.js';
-import { routeOf, sectionsOf } from './room.js';
+import { namedSections, routeOf, sectionsOf } from './room.js';
 
 // version 2 adds item frames. A file without them is still written as 1, which older releases can open
 const VERSIONS = [1, 2];
 // so that a confused model or a wild scan can't fill the disk
 const MAX_CHESTS = 500;
+// slots of each block of a chest or barrel
+const SLOTS = 27;
 const MAX_TARGETS = 200;
 const MAX_KEEP_RULES = 20;
 const LABEL_CHARS = 32;
@@ -33,7 +35,38 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const emptyRegistry = () => ({ next_id: 1, chests: [], stock: {}, targets: {}, keep: null, categories: {}, themes: {},
     extra: {} });
 const isCount = (n) => Number.isInteger(n) && n >= 0;
-const copyStock = (stock) => stock ? { ...stock, items: { ...stock.items }, room: { ...stock.room } } : null;
+const copyStock = (stock) => stock ? { ...stock, items: { ...stock.items }, room: { ...stock.room },
+    ...(stock.variants && { variants: structuredClone(stock.variants) }) } : null;
+
+// which kinds there are of the names that are not all as the game makes them, for telling them apart
+function variantsOf(slots) {
+    const variants = {};
+    for (const name of new Set(slots.filter(slot => slot.tag).map(slot => slot.name))) {
+        const kinds = new Map();
+        for (const { name: other, count, tag = '000', what = 'plain' } of slots) {
+            if (other !== name) continue;
+            if (!kinds.has(tag)) kinds.set(tag, { tag: String(tag), what: String(what), count: 0 });
+            kinds.get(tag).count += count;
+        }
+        variants[name] = [...kinds.values()].sort((a, b) => a.tag < b.tag ? -1 : 1);
+    }
+    return variants;
+}
+
+const isKinds = (variants) => isObject(variants) && Object.values(variants).every(kinds => Array.isArray(kinds)
+    && kinds.every(kind => isObject(kind) && typeof kind.tag === 'string' && isCount(kind.count)));
+
+const mergeKinds = (mine = {}, theirs = {}) => {
+    const merged = structuredClone(mine);
+    for (const [name, kinds] of Object.entries(theirs)) {
+        for (const kind of kinds) {
+            const known = (merged[name] ??= []).find(one => one.tag === kind.tag);
+            if (known) known.count += kind.count;
+            else merged[name].push({ ...kind });
+        }
+    }
+    return merged;
+};
 const copyKeep = (rules) => rules.map(rule => ({ ...rule, items: [...rule.items] }));
 
 // what a sign says, on one line and no longer than a sign could mean
@@ -134,6 +167,7 @@ function parseRegistry(json) {
             throw new Error(`The stock of ${checked.id} needs "items", "free" and "at".`);
         registry.stock[checked.id] = { ...held, items: checkCounts(held.items, `The stock of ${checked.id}`),
             room: checkCounts(held.room ?? {}, `The room of ${checked.id}`), stale: held.stale === true };
+        if (!isKinds(held.variants ?? {})) delete registry.stock[checked.id].variants;
     }
     return registry;
 }
@@ -214,7 +248,7 @@ const forget = (chest) => {
 // keeps what a frame was last found to stand for, for when the chest is empty
 function remember(catalog, chest, stock) {
     const read = chest.source === 'frame' && stock && readFrame(catalog, chest.label, stock.items);
-    if (read) chest.last_read = read;
+    if (read) chest.last_read = keptReading(read, chest.last_read);
 }
 
 // the entry two chests become when they are put together
@@ -226,10 +260,17 @@ function merge(data, into, other) {
     }
     const mine = data.stock[into.id];
     const theirs = data.stock[other.id];
-    if (mine && theirs) {
+    // a count taken after the two were joined, but before the scan saw it, holds the other half's items already
+    const joined = [[mine, into], [theirs, other]]
+        .filter(([stock, chest]) => stock?.size > SLOTS * chest.positions.length)
+        .map(([stock]) => stock).sort((a, b) => b.at - a.at);
+    if (joined.length > 0) {
+        data.stock[into.id] = { ...joined[0], stale: true };
+    } else if (mine && theirs) {
         for (const key of ['items', 'room'])
             for (const [item, count] of Object.entries(theirs[key])) mine[key][item] = (mine[key][item] ?? 0) + count;
         mine.free += theirs.free;
+        if (mine.variants || theirs.variants) mine.variants = mergeKinds(mine.variants, theirs.variants);
         if (mine.size && theirs.size) mine.size += theirs.size;
         mine.at = Math.min(mine.at, theirs.at);
         mine.stale ||= theirs.stale;
@@ -320,6 +361,14 @@ export class StorageRegistry {
     change(run) {
         if (!this.data) return { ok: false, error: this.unknown };
         let data, result;
+        // a file that went away under a running bot would be written anew with next to nothing in it
+        const { chests, targets, keep, categories, themes } = this.data;
+        const held = chests.length > 0 || !!keep
+            || [targets, categories, themes].some(map => Object.keys(map ?? {}).length > 0);
+        if (held && !existsSync(this.file)) {
+            return { ok: false, error: `Storage is unknown: ${this.file} is gone, and I will not write over what I `
+                + 'hold of it with an empty one. Put it back, or restart me to start afresh.' };
+        }
         try {
             data = readRegistry(this.file);
         } catch (err) {
@@ -410,7 +459,8 @@ export class StorageRegistry {
                     chest.label = one.label;
                     chest.source = 'sign';
                 } else if (!one.label && (chest.source === 'sign' || chest.source === 'frame') && !resized
-                    && others.length === 0) {
+                    // a frame with nothing to be seen in it may only be slow to show it
+                    && !(one.framed && chest.source === 'frame') && others.length === 0) {
                     chest.label = chest.meaning ?? null;
                     chest.source = chest.label ? 'hand' : null;
                     forget(chest);
@@ -437,6 +487,24 @@ export class StorageRegistry {
                 }
             }
             return result;
+        });
+    }
+
+    /** Notes that a chest was not where it stood: it is kept, and nothing is sent to it, until a scan finds it. */
+    markMissing(ref) {
+        return this.change((data, catalog) => {
+            const chest = oneChest(data, catalog, ref);
+            chest.missing = true;
+            return { id: chest.id };
+        });
+    }
+
+    /** Notes that what was counted in a chest can't be relied on any more. */
+    markStale(ref) {
+        return this.change((data, catalog) => {
+            const chest = oneChest(data, catalog, ref);
+            if (data.stock[chest.id]) data.stock[chest.id].stale = true;
+            return { id: chest.id };
         });
     }
 
@@ -487,12 +555,18 @@ export class StorageRegistry {
                 throw new Error('An audit needs the size of the chest and its filled slots.');
             const items = {};
             const room = {};
-            for (const { name, count, stackSize = this.stackSize(name) } of slots) {
+            for (const { name, count, stackSize = this.stackSize(name), plain = true } of slots) {
                 if (typeof name !== 'string' || !isCount(count)) throw new Error('A slot needs a name and a count.');
                 items[name] = (items[name] ?? 0) + count;
-                if (stackSize > count) room[name] = (room[name] ?? 0) + stackSize - count;
+                // what is named, worn or filled takes nothing on top of it but its own like
+                if (plain && stackSize > count) room[name] = (room[name] ?? 0) + stackSize - count;
             }
-            data.stock[chest.id] = { items, room, free: size - slots.length, size, at: this.now(), stale: false };
+            // a count that does not fit the chest on record is of one that has grown or shrunk since the last scan
+            const variants = variantsOf(slots);
+            data.stock[chest.id] = { items, room, free: size - slots.length, size, at: this.now(),
+                // neither a chest nor half of one is smaller than a single
+                stale: size >= SLOTS && size !== SLOTS * chest.positions.length,
+                ...(Object.keys(variants).length > 0 && { variants }) };
             remember(catalog, chest, data.stock[chest.id]);
             return { id: chest.id };
         });
@@ -585,17 +659,29 @@ export class StorageRegistry {
         return this.ask(view => this.routed(view, fetchPlan(view, wants, options), options));
     }
 
-    /** See patterns.js; `text` says the same in words. */
+    /** See patterns.js; `text` says the same in words. With `section`, only the chests of that name. */
     suggestLabels(options) {
         return this.ask(view => {
-            const suggestions = suggestLabels(view, { ...options, sections: this.sectionsIn(options) });
-            return { suggestions, text: suggestText(view, suggestions, { now: this.now(), limit: options?.limit }) };
+            let sections = this.sectionsIn(options);
+            let scope = view;
+            if (options?.section) {
+                sections = namedSections(sections, options.section);
+                const ids = new Set(sections.flatMap(section => section.chests));
+                scope = { ...view, chests: view.chests.filter(chest => ids.has(chest.id)) };
+            }
+            const suggestions = suggestLabels(scope, { ...options, sections });
+            return { suggestions, text: suggestText(scope, suggestions, { now: this.now(), limit: options?.limit }) };
         });
     }
 
     /** See room.js: { sections }. */
     sections(options) {
         return this.ask(() => ({ sections: this.sectionsIn(options) }));
+    }
+
+    /** How the label of one chest is said: { said }, quoted if it is a sign that names nothing. */
+    saidLabel(ref) {
+        return this.ask(view => ({ said: saidLabel(view, oneChest(this.data, view.catalog, ref)) }));
     }
 
     /** What the label of one chest means: { id, item, category, theme?, basis, frame?, unclear? }. */

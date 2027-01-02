@@ -38,6 +38,13 @@ export function readFrame(catalog, frame, items) {
 }
 
 /**
+ * The reading to go by, given the one before. What was read as a category does not narrow to the item by itself: that
+ * happens when the rest is merely taken out, and would leave it with no chest to go back to. The owner's word can.
+ */
+export const keptReading = (read, before) =>
+    read?.startsWith('item:') && before?.startsWith('category:') ? before : read || before;
+
+/**
  * { item, category, theme, basis: 'sign'|'hand'|'owner'|'frame'|null, frame, unclear }. `unclear` is set when a frame
  * can't be made out, and says what was found instead.
  */
@@ -48,7 +55,7 @@ export function meaningOf(catalog, chest, stock) {
     const frame = frameItem(chest.label);
     if (chest.meaning) return { ...catalog.parse(chest.meaning), basis: 'owner', frame };
     // what was once clear stands while the chest is empty or muddled, so that it can still be filled and tidied
-    const read = (stock && readFrame(catalog, frame, stock.items)) || chest.last_read;
+    const read = keptReading(stock && readFrame(catalog, frame, stock.items), chest.last_read);
     if (read) {
         const [kind, name] = read.split(':');
         return { ...none, [kind]: name, basis: 'frame', frame };

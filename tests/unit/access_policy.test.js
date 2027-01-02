@@ -29,9 +29,11 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate',
         '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel', '!rememberPlace',
         '!forgetPlace', '!protectArea', '!allowArea', '!markZone', '!unmarkZone', '!setSource', '!removeSource', '!addRule', '!removeRule', '!allowUser',
-        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!digDown',
-        '!useOn', '!attack', '!discard', '!goToBed',
-        '!takeFromChest', '!clearFurnace', '!tradeWithVillager'];
+        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
+        '!takeFromChest', '!clearFurnace', '!tradeWithVillager', '!scanStorage', '!suggestLabels', '!countChest',
+        '!auditStorage', '!planStore', '!planFetch', '!planTidy', '!planMove', '!storeIn', '!takeFrom', '!runStoragePlan',
+        '!storeItems', '!fetchItems', '!labelChest', '!forgetChest', '!setStockTarget',
+        '!keepList', '!setKeepList'];
     for (const command of closed)
         assert.match(guest(command), /^Refused: Alex is a guest and guests cannot .+\. Only Steve can\.$/, command);
     // and nothing else is closed to them

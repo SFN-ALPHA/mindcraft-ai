@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectContainers, halfOffset, labelLine, signSides } from '../../src/fork/storage/world.js';
+import { collectContainers, halfOffset, inSight, labelLine, mergeContainers, scanTiles, signSides, sweep }
+    from '../../src/fork/storage/world.js';
 
 // a world that is all air but for the blocks given as 'x y z': block; null stands for a position not loaded
 const reader = (blocks) => (x, y, z) => {
@@ -36,7 +37,7 @@ test('a double chest is one entry, and singles that touch are two', () => {
     assert.deepEqual(found.containers.map(c => [c.kind, c.positions.length, c.positions[0][0]]),
         [['chest', 2, 1], ['chest', 1, 4], ['chest', 1, 5], ['trapped_chest', 1, 7], ['barrel', 1, 8]]);
     assert.deepEqual(found.containers[0],
-        { positions: [[1, 64, 1], [2, 64, 1]], dimension: 'overworld', kind: 'chest', label: null });
+        { positions: [[1, 64, 1], [2, 64, 1]], dimension: 'overworld', kind: 'chest', label: null, source: null });
 });
 
 test('copper chests are found, and a double of two oxidations is one chest', () => {
@@ -129,4 +130,90 @@ test('a container too far to have seen a frame on it is left out unless a sign l
     const found = collect(blocks, { framesSeen: () => false });
     assert.equal(found.complete, false);
     assert.deepEqual(found.containers.map(c => c.label), ['Wheat']);
+});
+
+const LONG = [[0, 64, 0], [63, 66, 9]];
+const far = (tile, [x, z]) => Math.max(...[0, 1].flatMap(i => [0, 1].map(j =>
+    Math.hypot(tile.box[i][0] - x, tile.box[j][2] - z))));
+
+test('a long area is cut into pieces read in one pass from the nearer end, each in sight of where it is walked to', () => {
+    const tiles = scanTiles(LONG, [60, 5]);
+    assert.deepEqual(tiles.map(tile => [tile.box[0][0], tile.box[1][0]]), [[48, 63], [32, 47], [16, 31], [0, 15]]);
+    assert.deepEqual(scanTiles(LONG, [2, 5]).map(tile => tile.point[0]), [8, 24, 40, 56]);
+    for (const tile of tiles) {
+        const [x, z] = tile.point;
+        // anywhere within `near` of the point, even at the edge of a block
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+            assert.ok(inSight(tile.box, [x + dx * (tile.near + 1), z + dz * (tile.near + 1)]), `${far(tile, [x, z])}`);
+    }
+    // two pieces across, walked to and fro
+    const wide = scanTiles([[0, 64, 0], [47, 64, 31]], [0, 0]);
+    assert.deepEqual(wide.map(tile => [tile.point[0], tile.point[1]]),
+        [[8, 8], [8, 24], [24, 24], [24, 8], [40, 8], [40, 24]]);
+    assert.equal(inSight([[0, 64, 0], [15, 66, 9]], [2, 5]), true);
+    assert.equal(inSight(LONG, [2, 5]), false);
+});
+
+const entry = (x, label = null, more = []) => ({ positions: [[x, 64, 1], ...more], label });
+
+test('readings are merged to one entry per container, a label winning over none', () => {
+    const double = entry(9, 'wheat', [[10, 64, 1]]);
+    assert.deepEqual(mergeContainers([entry(5), entry(3, 'stone'), double, entry(5, 'wood'), entry(3), entry(5), double]),
+        [entry(3, 'stone'), entry(5, 'wood'), double]);
+});
+
+// a world of chests along x, of which an unsigned one is only known within 32 blocks
+function corridor(chests, { blocked = Infinity } = {}) {
+    let at = [2, 5];
+    const walks = [];
+    return { walks, position: () => at,
+        read: (box) => ({ complete: true, containers: chests.filter(chest => {
+            const x = chest.positions[0][0];
+            return x >= box[0][0] && x <= box[1][0];
+        }) }),
+        walk: ([x, z], near) => {
+            walks.push(x);
+            const to = Math.min(x - near, blocked);
+            at = [Math.max(at[0], to), z];
+            return Promise.resolve(at[0] >= x - near);
+        } };
+}
+
+test('a sweep walks only as far as it must, and is complete only if every piece was in sight', async () => {
+    const chests = [entry(3), entry(61, 'wood')];
+    const game = corridor(chests);
+    const result = await sweep(scanTiles(LONG, game.position()), game);
+    assert.deepEqual(result, { containers: chests, complete: true, stopped: false, unreached: [] });
+    assert.ok(game.walks.length >= 1 && game.walks.length <= 3, `${game.walks}`);
+
+    const small = corridor(chests);
+    await sweep(scanTiles([[0, 64, 0], [20, 66, 9]], small.position()), small);
+    assert.deepEqual(small.walks, []);
+
+    const shut = corridor(chests, { blocked: 10 });
+    const partly = await sweep(scanTiles(LONG, shut.position()), shut);
+    assert.equal(partly.complete, false);
+    assert.deepEqual(partly.containers, [entry(3)]);
+    assert.ok(partly.unreached.length > 0);
+
+    const halted = corridor(chests);
+    const cut = await sweep(scanTiles(LONG, halted.position()), { ...halted, stopped: () => true });
+    assert.deepEqual([cut.complete, cut.stopped, halted.walks], [false, true, []]);
+});
+
+test('in chests that step up like stairs, the frame on the upper one is not the lower one\'s', () => {
+    // the upper chest is one back and one up, so the cell in front of it is the cell above the lower one
+    const blocks = { '1 64 1': chest(), '1 65 0': chest() };
+    const upper = frame([1, 65, 1], [1, 65, 0], 'wheat');
+    assert.deepEqual(labels(blocks, { frames: [upper] }), [null, 'wheat']);
+    assert.deepEqual(labels(blocks, { frames: [upper, frame([1, 64, 2], [1, 64, 1], 'bone')] }), ['bone', 'wheat']);
+});
+
+test('a frame with no item to be seen is told apart from no frame at all', () => {
+    const blocks = { '1 64 1': chest(), '3 64 1': chest() };
+    const found = collect(blocks, { frames: [frame([1, 64, 2], [1, 64, 1], null)] }).containers;
+    assert.deepEqual(found.map(c => [c.label, c.source]), [[null, 'frame'], [null, null]]);
+    // one that shows its item counts before a blank one
+    assert.deepEqual(labels({ '1 64 1': chest() },
+        { frames: [frame([1, 64, 2], [1, 64, 1], null), frame([1, 65, 1], [1, 64, 1], 'bone')] }), ['bone']);
 });
