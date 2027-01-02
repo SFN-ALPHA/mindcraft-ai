@@ -12,7 +12,7 @@ export const MAX_TEXT = 1500;
 const MAX_DEPTH = 8;
 export const AROUND = 1; // how far around the footprint the ground is filled unless the owner wants more
 export const LEVEL_REACH = 8; // how far around it a hollow is looked for, and can be levelled
-const RIM = 3; // looked at beyond that, to see that the land comes up again
+const RIM = 3; // looked at beyond that, so that a hollow at the limit still has its far side
 const BESIDE = 3; // a hollow that comes no nearer the footprint than this is not the building's
 const RING = [2, 4]; // how far out the ground is looked at, to see what belongs there
 const LOOK_UP = 4;
@@ -47,18 +47,22 @@ const commonest = (values) => {
     return best;
 };
 
-// the highest thing of a column that is not air, greenery or a liquid: { y, ground, liquid }, null when not loaded
+// the highest thing of a column that is not air, greenery or a liquid: { y, ground, liquid, wet }, wet being the
+// height the liquid on it reaches. null when not loaded
 function surfaceOf(readBlock, x, z, high, low) {
-    let liquid;
+    let liquid, wet;
     for (let y = high; y >= low; y--) {
         const block = readBlock(x, y, z);
         if (!block) return null;
         const nature = natureOf(block.name);
-        if (nature === 'liquid') liquid = block.name === 'lava' ? 'lava' : liquid ?? 'water';
+        if (nature === 'liquid') {
+            liquid = block.name === 'lava' ? 'lava' : liquid ?? 'water';
+            wet ??= y;
+        }
         if (['air', 'plant', 'liquid', 'foliage'].includes(nature)) continue;
-        return { y, ground: isGround(block), liquid };
+        return { y, ground: isGround(block), liquid, wet };
     }
-    return { y: low - 1, ground: true, liquid };
+    return { y: low - 1, ground: true, liquid, wet, bottomless: true };
 }
 
 // the columns around the footprint, out to where the rim of a hollow would be, each with how far out it lies
@@ -78,19 +82,57 @@ function columnsAround(readBlock, origin, size, maxDepth) {
     return columns;
 }
 
-// the level of the land around the footprint, what lies at each depth below it, and whether snow lies on it
-function surroundings(readBlock, origin, columns) {
-    const tops = columns.filter(c => c.out >= RING[0] && c.surface?.ground && !c.surface.liquid && !c.hill &&
-        c.surface.y >= origin.y - LOOK_UP * 2).map(c => ({ x: c.x, z: c.z, out: c.out, top: c.surface.y }));
-    const ring = tops.filter(c => c.out <= RING[1]);
-    const near_level = commonest(ring.map(c => c.top));
-    const wide_level = commonest(tops.map(c => c.top));
-    // a crater can take most of the near ring, which the wider land shows. It only raises the level as far as about
-    // the building's floor: higher land further off is a hill, not what the house stands on
-    const level = near_level === undefined || (wide_level > near_level && wide_level <= origin.y + 2)
-        ? wide_level : near_level;
-    const at_level = (list) => list.filter(c => Math.abs(c.top - level) <= 1);
-    const near = at_level(ring).length >= 8 ? at_level(ring) : at_level(tops);
+const SIDEWAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const index = (columns) => new Map(columns.map(c => [`${c.x},${c.z}`, c]));
+
+// water between farmland is there on purpose: to the rest it is land at the height of the water
+function keepChannels(readBlock, columns) {
+    return columns.map(c => {
+        const { liquid, wet } = c.surface ?? {};
+        const channel = liquid === 'water' && SIDEWAYS.some(([dx, dz]) => readBlock(c.x + dx, wet, c.z + dz)?.name === 'farmland');
+        return channel ? { ...c, surface: { y: wet, ground: false } } : c;
+    });
+}
+
+// how high water would stand on each column before it ran off: the border of what is looked at drains, and so does
+// what is not loaded, while the building is a wall. Lowest first, each column handing its height on (a priority flood).
+// Whatever the slope, only a closed depression ends up under water
+function flood(columns) {
+    const at = index(columns);
+    const water = new Map();
+    const waiting = new Map(); // height -> columns
+    const add = (column, height) => {
+        water.set(column, height);
+        if (!waiting.has(height)) waiting.set(height, []);
+        waiting.get(height).push(column);
+    };
+    for (const column of columns)
+        if (column.edge || !column.surface) add(column, column.surface?.y ?? -Infinity);
+    while (waiting.size > 0) {
+        const lowest = Math.min(...waiting.keys());
+        // the list grows while it is walked, with what is no higher
+        for (const { x, z } of waiting.get(lowest)) {
+            for (const [dx, dz] of SIDEWAYS) {
+                const next = at.get(`${x + dx},${z + dz}`);
+                if (next && !water.has(next)) add(next, Math.max(next.surface?.y ?? -Infinity, lowest));
+            }
+        }
+        waiting.delete(lowest);
+    }
+    return water;
+}
+
+// the level of the land right around the footprint, what lies at each depth below it, and whether snow lies on it.
+// It is read with the hollows filled, so that a crater can not drag it down, and only close by, so that higher land
+// further off can not raise it
+function surroundings(readBlock, columns, water) {
+    const dry = columns.filter(c => c.surface?.ground && !c.surface.liquid && !c.surface.bottomless && !c.hill)
+        .map(c => ({ x: c.x, z: c.z, out: c.out, top: c.surface.y, filled: water.get(c) }));
+    const ring = dry.filter(c => c.out >= RING[0] && c.out <= RING[1]);
+    const level = commonest((ring.length > 0 ? ring : dry).map(c => c.filled));
+    // what the land is made of is read where it is whole
+    const at_level = (list) => list.filter(c => c.filled === c.top && Math.abs(c.top - level) <= 1);
+    const near = at_level(ring).length >= 8 ? at_level(ring) : at_level(dry);
     const layers = [];
     const soilAt = (depth) => {
         if (layers[depth] === undefined) {
@@ -138,55 +180,47 @@ function sidesOf({ x, z }, origin, size) {
     return SIDE_NAMES.filter((_, i) => out[i] === most);
 }
 
-// ground that lies below the land and that the land closes in again. Where it runs on to the edge of what is looked
-// at, or into what is not loaded, it is ground falling away, and no hollow
-function hollows(columns, level) {
-    const at = new Map(columns.map(c => [`${c.x},${c.z}`, c]));
-    const low = (c) => !!c?.surface?.ground && c.surface.y < level;
+// the pools of the flood: columns that water would stand on, joined side by side
+function hollows(columns, water) {
+    const at = index(columns);
+    const pooled = (c) => !!c?.surface && water.get(c) > c.surface.y;
     const seen = new Set();
     const found = [];
     for (const first of columns) {
-        if (seen.has(first) || !low(first)) continue;
+        if (seen.has(first) || !pooled(first)) continue;
         seen.add(first);
         const group = [first];
-        let open = false;
         for (let i = 0; i < group.length; i++) {
-            const { x, z, edge } = group[i];
-            if (edge) open = true;
-            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                const next = at.get(`${x + dx},${z + dz}`);
-                if (next && next.surface === null) open = true;
-                if (seen.has(next) || !low(next)) continue;
+            for (const [dx, dz] of SIDEWAYS) {
+                const next = at.get(`${group[i].x + dx},${group[i].z + dz}`);
+                if (seen.has(next) || !pooled(next)) continue;
                 seen.add(next);
                 group.push(next);
             }
         }
-        if (!open) found.push(group);
+        found.push(group);
     }
     return found;
 }
 
 // what lies hollow beyond the ring that is filled anyway: cells to set now, out to around, and what is left to ask
 // about. The owner's yes is to what was asked about, so no other dip in reach is touched
-function levelling(readBlock, land, columns, origin, size, { around, maxDepth }) {
-    const surface = land.level;
+function levelling(readBlock, land, columns, water, origin, size, { around, maxDepth }) {
     const now = [];
     const left = { cells: [], columns: 0, depth: 0, reach: 0, deep: 0, wet: 0, lava: 0, beyond: 0 };
     const sides = Object.fromEntries(SIDE_NAMES.map(side => [side, 0]));
-    const channel = ({ x, z }) => [[1, 0], [-1, 0], [0, 1], [0, -1]]
-        .some(([dx, dz]) => readBlock(x + dx, surface, z + dz)?.name === 'farmland');
-    // water between farmland is there on purpose
-    const meant = columns.map(c => c.surface?.liquid === 'water' && channel(c) ? { ...c, surface: { ground: false } } : c);
-    for (const group of hollows(meant, surface)) {
-        const filled = group.filter(c => c.out > AROUND).map(c => {
-            const place = { x: c.x, z: c.z, start: surface, covered: false };
-            const column = columnFill(readBlock, land, surface, place, maxDepth);
-            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, surface, place));
+    for (const group of hollows(columns, water)) {
+        // each pool is filled to where it would run off
+        const filled = group.filter(c => c.out > AROUND && c.surface.ground).map(c => {
+            const top = water.get(c);
+            const place = { x: c.x, z: c.z, start: top, covered: false };
+            const column = columnFill(readBlock, land, top, place, maxDepth);
+            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, top, place));
             return { ...c, column };
         }).filter(c => c.column.cells.length > 0);
         if (!group.some(c => c.out <= BESIDE)) continue;
         // one block of one column is how the land is, and not worth a question
-        const lone = group.length === 1 && surface - group[0].surface.y === 1;
+        const lone = group.length === 1 && water.get(group[0]) - group[0].surface.y === 1;
         for (const { x, z, out, column } of filled) {
             if (out <= around) {
                 now.push({ ...column, out });
@@ -221,8 +255,10 @@ const bottomUp = (a, b) => a.y - b.y || a.z - b.z || a.x - b.x;
 // further out
 function groundFill(readBlock, turned, wants, indexes, origin, maxDepth, around) {
     const { size } = turned;
-    const columns = columnsAround(readBlock, origin, size, maxDepth);
-    const land = surroundings(readBlock, origin, columns);
+    const columns = keepChannels(readBlock, columnsAround(readBlock, origin, size, maxDepth));
+    const water = flood(columns);
+    const pools = new Map(columns.filter(c => water.get(c) > c.surface?.y).map(c => [`${c.x},${c.z}`, water.get(c)]));
+    const land = surroundings(readBlock, columns, water);
     const surface = land.level ?? origin.y - 1;
     const fill = { cells: [], columns: 0, depth: 0, surface, deep: 0, unloaded: 0, blind: land.level === undefined };
     const add = (column) => {
@@ -238,20 +274,22 @@ function groundFill(readBlock, turned, wants, indexes, origin, maxDepth, around)
         for (let x = -AROUND; x < size.x + AROUND; x++) {
             const inside = x >= 0 && x < size.x && z >= 0 && z < size.z;
             const bottom = inside ? wanted(x, 0, z) : VOID;
-            // under a block of the template the ground starts below it, elsewhere the bottom layer is ground level
-            const start = Math.min(bottom === VOID ? origin.y : origin.y - 1, surface);
+            // under a block of the template the ground starts below it, elsewhere the bottom layer is ground level.
+            // A column of a pool is filled as high as the pool, or a step would stay between it and the rest
+            const top = Math.max(surface, pools.get(`${origin.x + x},${origin.z + z}`) ?? surface);
+            const start = Math.min(bottom === VOID ? origin.y : origin.y - 1, top);
             const covered = inside && (bottom !== VOID ||
                 [1, 2].some(y => y < size.y && !['air', VOID].includes(wanted(x, y, z))));
             const place = { x: origin.x + x, z: origin.z + z, start, covered };
-            const column = columnFill(readBlock, land, surface, place, maxDepth);
-            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, surface, place));
+            const column = columnFill(readBlock, land, top, place, maxDepth);
+            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, top, place));
             add(column);
         }
     }
     const ring = fill.cells.splice(0);
     let hollow = null;
     if (land.level !== undefined) {
-        const level = levelling(readBlock, land, columns, origin, size, { around, maxDepth });
+        const level = levelling(readBlock, land, columns, water, origin, size, { around, maxDepth });
         level.now.forEach(add);
         hollow = level.hollow;
     }

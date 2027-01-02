@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { identify, matchCell } from '../../src/fork/templates/fit.js';
 import { MAX_TEXT, repairPlan } from '../../src/fork/templates/repair.js';
 import { rotateTemplate } from '../../src/fork/templates/rotate.js';
-import { nonAirBlocks, parseEntry } from '../../src/fork/templates/template.js';
+import { captureTemplate, nonAirBlocks, parseEntry } from '../../src/fork/templates/template.js';
 import { at, boxOfBuild, build, GROUND, house, land } from './helpers/houses.js';
 
 const home = house();
@@ -256,4 +256,85 @@ test('a hollow in snowy land is covered with snow again', () => {
     assert.deepEqual(hollow.materials, { dirt: 32, snow: 16 });
     assert.equal(hollow.depth, 2);
     assert.ok(hollow.cells.slice(-16).every(c => c.entry === 'snow' && c.y === GROUND + 1));
+});
+
+// The ground heights around a real house with a crater in front of it (south, at the bottom of the map), on land that
+// falls to the north and east into a ravine. Only heights: g is the floor layer of the house, a is six below it, ? is
+// further down than that and # lies under the house. x runs to the east, z to the south
+const LAND = [
+    'gggggffddeeejeeeje?????????????',
+    'gggghieedeeejegeje?????????????',
+    'gggggifefeeejeeeje???b?????????',
+    'fggghhffeeeeeeeeee???b?????????',
+    'ffggggffffeejeeeje?????????????',
+    'hffgkkffefeejeeeje???aaa???????',
+    'hfffkkffefeejeeeje??dddd???????',
+    'hefgkkfgffeeeijiee??ddddd??????',
+    'eegfggfffffeeeeeedd????????????',
+    'egfffgfhfffeeddddddd???????????',
+    'ggffgfffggfeeeffeddd???????????',
+    'gggffffffgfeeeeeefffe?????????a',
+    'ggggggfffgff#######ff??bbb???aa',
+    'ggggggfgggef#######ffe??????aae',
+    'hhhhhhggggef#######ffe??????aae',
+    'hhhhhhggggef#######fff?????aabe',
+    'iiiiiigggggf#######fffe???aabbe',
+    'iiiiiihhgggf#######ffffaaaabbbe',
+    'iiiiiihhgggf#######ffffebbbbbbb',
+    'iiiiiihhhggffdcccccffffecbbbbbb',
+    'iiiiiihhhfggfddcccdffffedbbbbbb',
+    'iiiiiihhhggggedcdddffffecbbbbbb',
+    'iiiiihhhhggfggfdedfffffecbbbbbb',
+    'iiiiihhhhggggggggggggffecbbbbbb',
+    'gggghhhhhffffffffffggggfccbbbbb',
+    'gggghhhhhggffgffhhhhhhhgdcbbbbb',
+    'gggghhhhhggggiiiiiiiiiihdcbbbbb',
+    'gggggggggggiijjjiiiiiiiidcbbbbb',
+    'gggggggggggijjjjjjjjjiiiiicbbbb',
+    'gggggggggggjjjjjjjjjjjjjjiccbbb',
+    'gggggggggggjjjjjjjjjjjjjjjicccc',
+];
+
+test('on uneven land the crater is found as water would find it, and the slope and the ravine are no hollow', () => {
+    // the house itself is a plain box
+    const box = captureTemplate(() => ({ name: 'oak_planks', properties: {} }), { x: 0, y: 0, z: 0 }, { x: 7, y: 2, z: 6 },
+        { name: 'box' });
+    const corner = { x: 12, z: 12 }; // where the box stands on the map
+    const heightAt = (x, z) => {
+        const letter = LAND[z]?.[x];
+        if (letter === undefined) return null;
+        if (letter === '#') return GROUND - 1;
+        return letter === '?' ? GROUND - 20 : GROUND - 6 + letter.charCodeAt(0) - 'a'.charCodeAt(0);
+    };
+    const inBox = (x, y, z) => x >= corner.x && x < corner.x + 8 && z >= corner.z && z < corner.z + 7 &&
+        y >= GROUND && y <= GROUND + 2;
+    const read = (x, y, z) => {
+        const height = heightAt(x, z);
+        if (height === null) return null;
+        let name = y > height + 1 ? 'air' : y === height + 1 ? 'snow' : y >= height - 3 ? 'snow_block' : 'stone';
+        if (inBox(x, y, z)) name = 'oak_planks';
+        return { name, properties: {} };
+    };
+    const origin = { x: corner.x, y: GROUND, z: corner.z };
+    const result = repairPlan(box, { turns: 0, origin }, read);
+    assert.equal(result.ok, true, result.error);
+
+    // the ring is filled to the land right around the house, one below its floor, not to the higher land west
+    assert.equal(result.ground.surface, GROUND - 1);
+    // the crater's near edge and no more: the slope is not brought up to one height
+    assert.ok(result.ground.columns >= 10 && result.ground.columns <= 22, `${result.ground.columns} columns in the ring`);
+    assert.ok(result.ground.cells.every(c => c.y <= GROUND));
+
+    const { hollow } = result;
+    const columns = [...new Map(hollow.cells.map(c => [`${c.x},${c.z}`, c])).values()];
+    const south = columns.filter(c => c.z >= corner.z + 7);
+    const west = columns.filter(c => c.x < corner.x);
+    assert.ok(south.length >= 10 && south.length <= 16, `${south.length} columns in front`);
+    // a trench of three along the west wall is a dip of its own, and nothing else is one
+    assert.deepEqual([west.length, south.length + west.length], [3, hollow.columns]);
+    assert.deepEqual(hollow.sides, ['south', 'west']);
+    assert.ok(hollow.depth >= 2 && hollow.depth <= 4, `${hollow.depth} deep`);
+    assert.deepEqual(Object.keys(hollow.materials).sort(), ['snow', 'snow_block']);
+    assert.equal(hollow.materials.snow, hollow.columns);
+    assert.deepEqual([hollow.deep, hollow.wet, hollow.beyond], [0, 0, 0]);
 });
