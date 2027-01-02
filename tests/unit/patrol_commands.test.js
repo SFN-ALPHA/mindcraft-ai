@@ -193,3 +193,10 @@ test('a damaged record is said, and a new patrol writes over it', async () => {
     assert.match(run('!patrolStatus'), /the file is damaged/);
     assert.match(await run('!patrol', 'farm', 'perimeter'), /Done/);
 });
+
+test('a bot with one cell to stand on and the rest out of reach is told it is closed in', async () => {
+    const { closedInNote } = await import('../../src/fork/commands/patrol.js');
+    assert.match(closedInNote({ size: 1, pockets: [{ size: 314 }, { size: 2 }] }), /closed in/);
+    assert.equal(closedInNote({ size: 120, pockets: [{ size: 314 }] }), '');
+    assert.equal(closedInNote({ size: 1, pockets: [] }), '');
+});

@@ -136,6 +136,10 @@ function argumentsFor(area, pattern, { margin, sight, points }) {
         ...(points ? [`points "${points.map(p => p.name).join(', ')}"`] : [])].join(', ');
 }
 
+// a bot walled in (by its own shelter, say) would otherwise be told of a route of one waypoint and not why
+export const closedInNote = ({ size, pockets }) => size <= 2 && pockets.length && pockets[0].size > size
+    ? ' I am closed in where I stand: something blocks every way out, so free me first.' : '';
+
 const pocketNote = ({ pockets }) => {
     if (!pockets.length) return '';
     const [low, high] = pockets[0].box;
@@ -161,9 +165,9 @@ function plan(agent, request) {
     const record = { pattern, options: { ...options, seed: 1 },
         coverage: resumes ? loaded.record.coverage : createCoverage(ground) };
     const route = routeFor(ground, record, 0, own);
-    if (!route.ok) return route.error + unloadedNote(unloaded);
+    if (!route.ok) return route.error + closedInNote(ground) + unloadedNote(unloaded);
     if (route.done) return route.summary + unloadedNote(unloaded);
-    return clip(`Plan for ${area.label}: ${route.summary}. ${ground.summary}.${pocketNote(ground)}`
+    return clip(`Plan for ${area.label}: ${route.summary}. ${ground.summary}.${closedInNote(ground)}${pocketNote(ground)}`
         + `${skippedNote(route)}${unloadedNote(unloaded)}`
         + (resumes ? ' An unfinished patrol of it is on record, which patrol goes on with.' : '')
         + ` To walk it, use patrol with ${argumentsFor(area, pattern, options)}.`);
@@ -197,7 +201,7 @@ async function patrolNow(agent, { area, options, pattern, prior, limits }, { tra
         record.coverage = createCoverage(ground);
 
     let route = kept ? record.route : routeFor(ground, record, record.rounds, bot.entity.position);
-    if (!route.ok) return route.error + unloadedNote(unloaded);
+    if (!route.ok) return route.error + closedInNote(ground) + unloadedNote(unloaded);
     const opening = [];
     if (kept) {
         record.passed = resumeIndex(route, bot.entity.position, { passed: record.passed }).index;
@@ -221,7 +225,7 @@ async function patrolNow(agent, { area, options, pattern, prior, limits }, { tra
         rounds: frontier ? Infinity : limits.rounds, untilSeen: frontier,
         minutes: limits.minutes, stopOnFind: limits.stopOnFind,
     });
-    const head = `Patrol of ${record.area.label} (${pattern}).${opening.length ? ` ${opening.join(' ')}` : ''}`;
+    const head = `Patrol of ${record.area.label} (${pattern}).${closedInNote(ground)}${opening.length ? ` ${opening.join(' ')}` : ''}`;
     return clip(`${head}\n${result.text}${unloadedNote(unloaded)}`);
 }
 
