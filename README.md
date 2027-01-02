@@ -121,7 +121,7 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 | [Architecture](docs/architecture.md) | How the program is put together, and where to start if you want to borrow a piece |
 | [Designs](docs/design/) | One document per feature: [memory](docs/design/memory.md), [base book](docs/design/base-book.md), [block guard](docs/design/guard.md), [access](docs/design/access.md), [storage](docs/design/storage.md), [supply](docs/design/supply.md), [structures](docs/design/structures.md), [patrol](docs/design/patrol.md), [server bridge](docs/design/server-bridge.md), [model latency](docs/design/model-latency.md) |
 | [Deploying](deploy/README.md) | Installing in a container, deploying a release, rolling back |
-| [Tests](tests/README.md) | About 1,000 unit tests and 130 in-world scenarios; none needs a model or an API key |
+| [Tests](tests/README.md) | About 1,250 unit tests and 150 in-world scenarios; none needs a model or an API key |
 
 > The in-world tests need operator rights and build in the world. Run them only against a throwaway server.
 
