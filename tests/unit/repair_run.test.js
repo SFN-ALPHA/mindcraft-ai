@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_ANSWER, runRepair } from '../../src/fork/build/repair_run.js';
 import { parseEntry } from '../../src/fork/templates/template.js';
-import { at, build, house, land } from './helpers/houses.js';
+import { repairPlan } from '../../src/fork/templates/repair.js';
+import { at, build, GROUND, house, land } from './helpers/houses.js';
 
 const home = house();
 const placement = { turns: 0, origin: at };
@@ -138,4 +139,38 @@ test('debris in one half of a door does not dig out a changed other half', async
     const { text } = await run();
     assert.deepEqual(calls.map(c => c.replace), [false]);
     assert.match(text, /Something is in the way: 1 cell at .*gravel is there/);
+});
+
+test('with around the hollow beside the house is filled before the blocks, and none is left', async () => {
+    const scene = blown().fill(at.x + 1, GROUND - 2, at.z + 7, at.x + 4, GROUND, at.z + 10, 'air');
+    const { run, calls } = setup(scene);
+    const result = await run({ around: 5 });
+    assert.equal(result.set, result.total);
+    assert.match(result.text, /Nothing needs repair\.$/);
+    assert.ok(calls.some(c => c.z === at.z + 10 && c.y === GROUND - 2));
+    assert.equal(repairPlan(home, placement, scene.read).hollow, null);
+});
+
+test('a click the server lets pass is tried once more before the next layer', async () => {
+    let missed = null;
+    const { run, calls } = setup(blown(), PLENTY, { refuse: (cell) => {
+        if (missed) return null;
+        missed = cell;
+        return 'the server did not put anything there after 3 tries';
+    } });
+    const result = await run();
+    assert.equal(result.set, result.total);
+    assert.equal(calls.length, result.total + 1);
+    assert.match(result.text, /Nothing needs repair\.$/);
+    const again = calls.findLastIndex(c => c.x === missed.x && c.y === missed.y && c.z === missed.z);
+    assert.ok(again > 0);
+    assert.ok(calls.slice(0, again).every(c => c.y === missed.y) && calls[again + 1].y > missed.y);
+});
+
+test('a hole left under a block that was set is not called a finished repair', async () => {
+    const scene = build(land(), home).fill(at.x - 1, GROUND - 1, at.z + 2, at.x - 1, GROUND, at.z + 2, 'air');
+    const { run } = setup(scene, PLENTY, { refuse: (cell) => cell.y === GROUND - 1 ? 'nothing appeared after 3 tries' : null });
+    const { text, set, total } = await run();
+    assert.deepEqual([set, total], [1, 2]);
+    assert.match(text, /Failed: 1 cell .*\nThe new plan lists nothing more, though not all of these were set\.$/);
 });

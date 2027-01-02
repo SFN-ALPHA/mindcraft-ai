@@ -158,3 +158,102 @@ test('bad input gets a sentence, not a throw', () => {
     assert.equal(repairPlan(home, null, () => null).ok, false);
     assert.match(repairPlan(home, { turns: 0, origin: at }, () => { throw new Error('gone'); }).error, /gone/);
 });
+
+// the house stands on x 10 to 16 and z 20 to 25, with its front to the south
+const crater = (scene, x1, z1, x2, z2, depth) => scene.fill(x1, GROUND - depth + 1, z1, x2, GROUND, z2, 'air');
+const levelled = (scene, around, template = home) => {
+    const result = repairPlan(template, { turns: 0, origin: at }, scene.read, { around });
+    assert.equal(result.ok, true, result.error);
+    return result;
+};
+const rising = (cells) => cells.every((c, i) => i === 0 || c.y >= cells[i - 1].y);
+
+test('a crater beside the house is found, with its side, depth and materials, and asked about', () => {
+    const result = plan(crater(build(land(), home), 11, 27, 14, 30, 3), 0);
+    const { hollow } = result;
+    assert.deepEqual([hollow.columns, hollow.depth, hollow.cells.length, hollow.reach, hollow.sides], [16, 3, 48, 5, ['south']]);
+    assert.deepEqual(hollow.materials, { dirt: 48 });
+    assert.ok(rising(hollow.cells));
+    // grass on top, as the land around has it
+    for (const cell of hollow.cells) assert.equal(cell.entry, cell.y === GROUND ? 'grass_block' : 'dirt', key(cell));
+    // it is not part of the repair
+    assert.deepEqual([result.ground.cells, result.materials.ground], [[], {}]);
+    assert.match(result.text, /Nothing needs repair\.\nBeside it the ground is hollowed on the south side: 16 columns, up to 3 deep, 48 blocks to level \(48 dirt\)\. Not in this plan: ask the owner .* repairBuild around 5\.$/);
+});
+
+test('flat land, one dip of a block and ground that falls away are no hollow', () => {
+    assert.equal(plan(build(land(), home), 0).hollow, null);
+    assert.equal(plan(crater(build(land(), home), 12, 28, 12, 28, 1), 0).hollow, null);
+    const slope = build(land(), home);
+    for (let z = 28; z <= 45; z++) crater(slope, -20, z, 40, z, Math.min(5, Math.floor((z - 26) / 2)));
+    assert.equal(plan(slope, 0).hollow, null);
+    assert.equal(levelled(slope, 8).ground.cells.length, 0);
+});
+
+test('a crater that takes most of the near ring does not lower the level of the land', () => {
+    const scene = build(land(), home);
+    crater(scene, 5, 27, 21, 30, 2);
+    crater(scene, 18, 17, 21, 30, 2);
+    crater(scene, 5, 17, 8, 30, 2);
+    const result = plan(scene, 0);
+    assert.equal(result.ground.surface, GROUND);
+    assert.deepEqual(result.hollow.sides, ['east', 'south', 'west']);
+    assert.equal(result.hollow.depth, 2);
+    assert.ok(result.hollow.columns > 100, `${result.hollow.columns}`);
+});
+
+test('with around the hollow is ground like the rest, bottom up, and what is further out is still asked about', () => {
+    const scene = crater(build(land(), home), 11, 27, 14, 30, 3);
+    const all = levelled(scene, 5);
+    assert.equal(all.hollow, null);
+    assert.equal(all.ground.cells.length, 48);
+    assert.deepEqual([all.ground.columns, all.ground.depth], [16, 3]);
+    assert.deepEqual(all.materials.ground, { dirt: 48 });
+    assert.ok(rising(all.ground.cells));
+    assert.match(all.text, /First the ground, missing in 16 columns, up to 3 deep: 48 dirt\./);
+
+    const part = levelled(scene, 3);
+    assert.equal(part.ground.cells.length, 24);
+    assert.deepEqual([part.hollow.columns, part.hollow.reach], [8, 5]);
+});
+
+test('the far side of a hollow is filled first, so that what is left is still beside the house', () => {
+    const scene = crater(build(land(), home), 12, 27, 12, 31, 1);
+    const cells = levelled(scene, 8).ground.cells;
+    assert.deepEqual(cells.map(c => c.z), [31, 30, 29, 28, 27]);
+    for (const cell of cells.slice(0, 4)) scene.set(cell.x, cell.y, cell.z, 'grass_block');
+    // one column is left, which is not worth a question but is still part of the yes
+    assert.equal(plan(scene, 0).hollow, null);
+    assert.deepEqual(levelled(scene, 8).ground.cells.map(c => c.z), [27]);
+});
+
+test('a dip further off that was not asked about is left, however far the levelling goes', () => {
+    const scene = crater(crater(build(land(), home), 11, 27, 14, 30, 3), 20, 30, 21, 31, 2);
+    assert.equal(levelled(scene, 8).ground.cells.length, 48);
+});
+
+test('water in the hollow is said, and a channel between farmland is left', () => {
+    const scene = crater(build(land(), home), 11, 27, 14, 30, 3);
+    scene.fill(11, GROUND - 2, 27, 14, GROUND - 2, 28, 'water', { level: 0 });
+    assert.match(plan(scene, 0).text, /8 of them would go into water\./);
+
+    const farm = build(land(), home);
+    farm.fill(11, GROUND, 28, 15, GROUND, 28, 'farmland').fill(11, GROUND, 29, 15, GROUND, 29, 'water', { level: 0 })
+        .fill(11, GROUND, 30, 15, GROUND, 30, 'farmland');
+    assert.equal(plan(farm, 0).hollow, null);
+    // a channel right by a crater does not make the crater look open
+    crater(farm, 16, 28, 18, 30, 2);
+    assert.equal(plan(farm, 0).hollow.columns, 9);
+});
+
+test('a hollow in snowy land is covered with snow again', () => {
+    const scene = build(land(), home);
+    for (let x = -5; x <= 32; x++)
+        for (let z = 5; z <= 42; z++)
+            if (x < 10 || x > 16 || z < 20 || z > 25) scene.set(x, GROUND + 1, z, 'snow');
+    crater(scene.fill(11, GROUND + 1, 27, 14, GROUND + 1, 30, 'air'), 11, 27, 14, 30, 2);
+    const { hollow } = plan(scene, 0);
+    assert.deepEqual(hollow.materials, { dirt: 32, snow: 16 });
+    assert.equal(hollow.depth, 2);
+    assert.ok(hollow.cells.slice(-16).every(c => c.entry === 'snow' && c.y === GROUND + 1));
+});

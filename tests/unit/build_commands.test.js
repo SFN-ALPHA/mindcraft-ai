@@ -64,7 +64,7 @@ for (const turns of [0, 1]) {
         assert.match(plan, /^This is home, /);
         assert.match(plan, /First the ground/);
         assert.match(plan, /To put back: .*oak planks/);
-        assert.match(plan, /repairBuild carries this out/);
+        assert.match(plan, /repairBuild carries out the repair/);
     });
 }
 
@@ -168,4 +168,15 @@ test('bad arguments are answered with a sentence', () => {
     assert.match(repairPlan(scene, ...args, 'roof'), /ground, place or replace/);
     assert.match(repairPlan(scene, ...args, 'constructor'), /ground, place or replace/);
     assert.match(repairPlan(scene, ...args, 'place', 0), /from 1/);
+});
+
+test('around brings a hollow beside the house into the plan and its cell lists', () => {
+    const scene = build(land(), home).fill(at.x + 1, GROUND - 2, at.z + 7, at.x + 4, GROUND, at.z + 10, 'air');
+    const args = ['home', 0, at.x, at.y, at.z];
+    assert.match(repairPlan(scene, ...args), /hollowed on the south side: 16 columns, up to 3 deep.*around 5\./);
+    assert.match(repairPlan(scene, ...args, 'ground'), /no cells under ground/);
+    assert.match(repairPlan(scene, ...args, 'ground', 1, 5), /48 cells.*\n-?\d+ 61 -?\d+ dirt/);
+    assert.doesNotMatch(repairPlan(scene, ...args, undefined, 1, 5), /hollowed/);
+    for (const wrong of [0, 9, 2.5])
+        assert.match(repairPlan(scene, ...args, undefined, 1, wrong), /around is a whole number from 1 to 8/);
 });

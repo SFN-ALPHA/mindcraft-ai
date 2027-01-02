@@ -11,6 +11,8 @@ export const LIMIT = 40; // cells tried in a call, which keeps one to a few minu
 export const MAX_ANSWER = 900;
 const PROGRESS = 10;
 const EXAMPLES = 3;
+// a click the server now and then lets pass without a word
+const IGNORED_CLICK = /did not put anything there|nothing appeared/;
 
 // grass grows onto dirt by itself and can hardly be carried
 export const carried = (entry) => GRASSY.includes(entry) ? 'dirt' : entry;
@@ -110,7 +112,10 @@ function report({ name, plan, fresh, total, set, left, untried, stopped, replace
     if (differs > 0 && !replace)
         lines.push(`${plural(differs, 'block')} that differ from the template are left; replace true changes them, only on the owner's word.`);
 
-    if (more === 0 && hidden === 0 && (differs === 0 || !replace)) lines.push(differs > 0 ? 'Nothing else needs repair.' : 'Nothing needs repair.');
+    const done = more === 0 && hidden === 0 && (differs === 0 || !replace);
+    // a cell under one that was set is out of the plan's sight, which looks down to the first firm block
+    if (done && left.length > 0) lines.push('The new plan lists nothing more, though not all of these were set.');
+    else if (done) lines.push(differs > 0 ? 'Nothing else needs repair.' : 'Nothing needs repair.');
     else if (stopped || untried.length > 0) lines.push('Call repairBuild again to go on.');
     else if (lacking.length > 0) lines.push('Fetch or craft what is lacking, then call repairBuild again.');
     else if (set > 0) lines.push('Calling repairBuild again may do more of the rest.');
@@ -125,17 +130,19 @@ function report({ name, plan, fresh, total, set, left, untried, stopped, replace
  * Sets the cells of the repair of a template placed as { turns, origin }, as many as the limit allows and the bot
  * carries items for. Returns { ok, set, total, text }; text is what to tell the model.
  * @param {object} options - readBlock and itemExists as repairPlan takes them; replace also changes the blocks that
- * differ; place stands in for placeExact; log hears how far it is.
+ * differ; around levels the ground that far out; place stands in for placeExact; log hears how far it is.
  */
 export async function runRepair(bot, template, placement,
-    { readBlock, itemExists, replace = false, limit = LIMIT, place = placeExact, log = () => {} }) {
-    const planned = () => repairPlan(template, placement, readBlock, { itemExists });
+    { readBlock, itemExists, replace = false, limit = LIMIT, around, place = placeExact, log = () => {} }) {
+    const planned = () => repairPlan(template, placement, readBlock, { itemExists, around });
     const plan = planned();
     if (!plan.ok) return { ok: false, set: 0, total: 0, text: plan.error };
 
     // creative and cheat mode make their own items
     const unlimited = bot.game.gameMode === 'creative' || !!bot.modes?.isOn('cheat');
     const cells = cellsOf(plan, replace);
+    const total = cells.length;
+    const retried = new Set();
     const left = [];
     let set = 0, tried = 0, next = 0, stopped = false;
     for (; next < cells.length && tried < limit; next++) {
@@ -157,14 +164,22 @@ export async function runRepair(bot, template, placement,
             break;
         }
         tried++;
+        // once more when its layer is done, before the next is laid over it
+        if (!result.ok && !retried.has(cell) && IGNORED_CLICK.test(result.reason)) {
+            retried.add(cell);
+            let end = next + 1;
+            while (end < cells.length && cells[end].y === cell.y) end++;
+            cells.splice(end, 0, cell);
+            continue;
+        }
         if (result.ok) set++;
         else left.push({ cell, group: groupOf(result.reason), reason: result.reason });
-        if (tried % PROGRESS === 0) log(`Repairing: ${set} of ${cells.length} cells set so far.`);
+        if (tried % PROGRESS === 0) log(`Repairing: ${set} of ${total} cells set so far.`);
     }
 
     const text = report({
-        name: template.name, plan, fresh: planned(), total: cells.length, set, left, untried: cells.slice(next),
+        name: template.name, plan, fresh: planned(), total, set, left, untried: cells.slice(next),
         stopped, replace, bot, itemExists, unlimited,
     });
-    return { ok: true, set, total: cells.length, text };
+    return { ok: true, set, total, text };
 }

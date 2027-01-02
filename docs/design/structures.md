@@ -174,7 +174,8 @@ Given a damaged building and a library of templates, `fit.js` says which one it 
 
 **The repair plan** holds:
 
-- `ground`: what is missing under the footprint and one block around it, each column down to something firm, at most 8 blocks. It takes what lies at that depth in the land a little further out, with dirt instead of grass under the house and snow where snow lies around. It is filled first.
+- `ground`: what is missing under the footprint and one block around it (`around`, more only on the owner's word), each column down to something firm, at most 8 blocks. It takes what lies at that depth in the land a little further out, with dirt instead of grass under the house and snow where snow lies around. It is filled first.
+- `hollow`: ground further out that lies hollow, such as a crater, or nothing. It is not part of the repair (below).
 - `place`: every missing block with its turned entry. Everything that stands by itself comes first, from the bottom layer up, with fences, walls and panes after the other blocks of their layer. Then what needs a neighbour (doors, beds, torches, ladders, carpets, rails, signs, plants), again from the bottom up. `clear` names what has to be dug out first.
 - `replace`: blocks that are `other` or `turned`.
 - `extra` and `debris`: built blocks, and natural ones above ground, where the template has air.
@@ -183,5 +184,9 @@ Given a damaged building and a library of templates, `fit.js` says which one it 
 
 **Never without the owner's word:** nothing in `replace` is changed, since the owner may have changed the house on purpose, and nothing in `extra` is removed.
 
-**Where it falls short.** A build whose blocks all stood in the part that is gone (a farm, an animal pen) leaves nothing to tell it by. Templates are compared one by one, so a damaged build that no template holds is refused, not completed.
+**The level of the land** is the commonest height of the ground 2 to 4 blocks out. A crater can take most of that ring, so the ring out to 11 is read too, and its level is taken when it is higher and no more than 2 above the building's floor: a crater only lowers the ground, while higher ground further off is usually a hill. Water, pond bottoms and ground that goes on more than 4 above the floor do not count.
+
+**A hollow** is ground at least 1 below that level which the land closes in again within 11 blocks of the footprint. Low ground that runs on to there, or into what is not loaded, is a slope or lower land and is left alone. It is reported when it comes within 3 blocks of the footprint, unless it is one block of one column, out to 8 blocks: which sides, how many columns, how deep, how many blocks of what, and water or lava in it. Water between farmland is a channel, not a hollow. The plan's text words it as a question for the owner and names the `around` that takes all of it. With a larger `around` the cells out to there are `ground` cells like the others. Only hollows that come beside the building are filled, never another dip or a pond that happens to be in range, and the farthest cells come first in each layer, so that what a call leaves undone still lies beside the building and is found by the next.
+
+**Where it falls short.** A hollow that reaches more than 10 blocks out reads as lower land. A template whose floor lies well below ground (a cellar) gets no help from the wider ring, so a large crater beside it can be taken for the level. A build whose blocks all stood in the part that is gone (a farm, an animal pen) leaves nothing to tell it by. Templates are compared one by one, so a damaged build that no template holds is refused, not completed.
 

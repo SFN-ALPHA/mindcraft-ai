@@ -9,7 +9,7 @@ import { growBox } from '../templates/analyse.js';
 import { identify } from '../templates/fit.js';
 import { listTemplates, loadTemplate } from '../templates/library.js';
 import { natureOf } from '../templates/natural.js';
-import { repairPlan } from '../templates/repair.js';
+import { AROUND, LEVEL_REACH, repairPlan } from '../templates/repair.js';
 import { blockReader, itemCheck, safely } from './templates.js';
 
 const coordinate = (axis) => ({ type: 'int', description: `${axis} coordinate of the cell` });
@@ -103,6 +103,13 @@ function cellPage(plan, part, page) {
 const corner = (axis) => ({ type: 'int', description: `${axis} coordinate of the opposite corner, only for a box`, optional: true });
 const lowest = (axis) => ({ type: 'int', description: `${axis} coordinate of the lowest corner, as identifyBuild said` });
 
+const around = {
+    type: 'int', optional: true, default: AROUND, domain: [1, LEVEL_REACH, '[]'],
+    description: 'how far around the building the ground is levelled; more than 1 only when the owner said yes, with the number the plan gave',
+};
+const badAround = (value) => Number.isInteger(value) && value >= 1 && value <= LEVEL_REACH
+    ? null : `around is a whole number from 1 to ${LEVEL_REACH}, not ${value}.`;
+
 export const buildCommands = [
     {
         name: '!identifyBuild',
@@ -143,21 +150,23 @@ export const buildCommands = [
             'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
             'part': { type: 'string', description: 'ground, place or replace to list its cells; leave out for the summary', optional: true },
             'page': { type: 'int', description: 'which page of the cells', optional: true, default: 1 },
+            'around': around,
         },
-        perform: safely('plan the repair', function (agent, name, turns, x, y, z, part, page = 1) {
+        perform: safely('plan the repair', function (agent, name, turns, x, y, z, part, page = 1, around = AROUND) {
             if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
             if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
             const listed = part === undefined ? undefined : String(part).trim().toLowerCase();
             if (listed !== undefined && !Object.hasOwn(PARTS, listed)) return `part is ground, place or replace, not "${part}".`;
             if (!Number.isInteger(page) || page < 1) return `page is a whole number from 1, not ${page}.`;
+            if (badAround(around)) return badAround(around);
 
             const template = loadTemplate(agent.name, name);
             const plan = repairPlan(template, { turns, origin: { x, y, z } }, blockReader(agent.bot),
-                { itemExists: itemCheck(agent.bot) });
+                { itemExists: itemCheck(agent.bot), around });
             if (!plan.ok) return plan.error;
             if (listed !== undefined) return cellPage(plan, listed, page);
             if (plan.ground.cells.length === 0 && plan.place.length === 0) return plan.text;
-            return `${plan.text}\nrepairBuild carries this out. repairPlan with part "ground", "place" or "replace" lists the cells.`;
+            return `${plan.text}\nrepairBuild carries out the repair. repairPlan with part "ground", "place" or "replace" lists the cells.`;
         })
     },
     {
@@ -169,12 +178,14 @@ export const buildCommands = [
             'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
             'limit': { type: 'int', description: 'the most cells to try in this call', optional: true, default: LIMIT },
             'replace': { type: 'boolean', description: "true to also change blocks that differ from the template, only on the owner's word", optional: true, default: false },
+            'around': around,
         },
-        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false) {
+        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false, around = AROUND) {
             try {
                 if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
                 if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
                 if (!Number.isInteger(limit) || limit < 1) return `limit is a whole number from 1, not ${limit}.`;
+                if (badAround(around)) return badAround(around);
                 const template = loadTemplate(agent.name, name);
                 const { bot } = agent;
                 let answer;
@@ -182,7 +193,7 @@ export const buildCommands = [
                     // a repair stands in one spot for long, which is not being stuck
                     bot.modes?.pause('unstuck');
                     const result = await runRepair(bot, template, { turns, origin: { x, y, z } }, {
-                        readBlock: blockReader(bot), itemExists: itemCheck(bot), replace: replace === true, limit,
+                        readBlock: blockReader(bot), itemExists: itemCheck(bot), replace: replace === true, limit, around,
                         log: (line) => skills.log(bot, line),
                     });
                     answer = result.text;

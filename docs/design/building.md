@@ -59,6 +59,7 @@ Two queries, both in `src/fork/commands/build.js`, change nothing. They give the
 | `!identifyBuild` | a block on or in the building, or two corners (`x2`, `y2`, `z2`) | the template, how it is turned, its lowest corner, how much of it stands, the rival when it is close, and the words to give `!repairPlan`; at most 700 characters |
 | `!repairPlan` | template, turns (0 to 3), lowest corner | the summary of the plan: ground to fill, blocks to put back, what differs, then how to go on |
 | `!repairPlan` with `part` and `page` | `ground`, `place` or `replace` | 12 cells a page as `x y z entry`, in plan order, each ready for `!placeExact` |
+| `!repairPlan` with `around` | 1 to 8, how far out the ground is levelled; 1 unless the owner said yes | the plan with the hollow out to there as ground |
 
 From a block, the box is the one `!studyBuild` would grow (`growBox`). A spot in a room or beside a wall counts as the nearest built block within 4. Damage can split a building, so when that box is smaller than the template found, or nothing fits in it, the wider box that a study looks at is tried too; its result counts only if it still holds the spot.
 
@@ -88,14 +89,28 @@ bot:    repairBuild vanilla_plains_small_house_1 2 101 64 -214
 
 ## Carrying a plan out
 
-`!repairBuild(name, turns, x, y, z, limit, replace)` is an action; the work is in `build/repair_run.js`. It makes the plan anew from the world and keeps nothing, so a call after an interrupt, a restart or a fetching trip goes on where the world stands. Guests may not run it.
+`!repairBuild(name, turns, x, y, z, limit, replace, around)` is an action; the work is in `build/repair_run.js`. It makes the plan anew from the world and keeps nothing, so a call after an interrupt, a restart or a fetching trip goes on where the world stands. Guests may not run it.
 
 1. The ground cells, then, with `replace`, the blocks that differ, then the missing blocks, each in plan order and each by `placeExact`. Grass and path are placed as dirt; a door or bed is one cell.
 2. It uses what the bot carries. A cell whose item is missing is passed over, and the rest goes on.
 3. A block in the way is dug only where it is debris the plan lists to clear. A block that differs from the template is touched only with `replace`, which stands for the owner's word; that includes the other half of a door or bed.
-4. At most `limit` cells (40) are tried in a call. An interrupt stops it between two cells; what it did is then written to the history, since an interrupted action answers nothing. The `unstuck` mode is paused, or it would move a bot that repairs from one spot.
+4. A cell the server puts nothing into is tried once more when its layer is done. It happens now and then, the cause unknown, and the block above would seal the hole in.
+5. At most `limit` cells (40) are tried in a call. An interrupt stops it between two cells; what it did is then written to the history, since an interrupted action answers nothing. The `unstuck` mode is paused, or it would move a bot that repairs from one spot.
 
 The answer, at most 900 characters, says how many cells were set, what is left by reason with example positions (lacking item, nothing to place against, something in the way, out of reach, not placeable exactly, refused by a zone, failed), the items still lacking with counts, and whether calling again would do more.
+
+**The ground beside the building.** A crater in front of a house is not under it, so the repair alone leaves it. The plan says what it sees, as a question, and the bot does not level land on its own:
+
+```
+plan:   ...
+        Beside it the ground is hollowed on the south side: 12 columns, up to 2 deep, 24 blocks to level (24 dirt).
+        Not in this plan: ask the owner whether to level it, and only on a yes give repairBuild around 4.
+bot:    Shall I level the ground next to the house as well?
+owner:  yes
+bot:    repairBuild ... around 4
+```
+
+How a hollow is told from a slope is in [structures.md](structures.md).
 
 What it does not do:
 

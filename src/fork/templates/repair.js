@@ -10,8 +10,13 @@ import { decodeBlocks, formatEntry, materialsFor, parseEntry, VOID } from './tem
 
 export const MAX_TEXT = 1500;
 const MAX_DEPTH = 8;
-const AROUND = 1; // how far around the footprint the ground is filled
+export const AROUND = 1; // how far around the footprint the ground is filled unless the owner wants more
+export const LEVEL_REACH = 8; // how far around it a hollow is looked for, and can be levelled
+const RIM = 3; // looked at beyond that, to see that the land comes up again
+const BESIDE = 3; // a hollow that comes no nearer the footprint than this is not the building's
 const RING = [2, 4]; // how far out the ground is looked at, to see what belongs there
+const LOOK_UP = 4;
+const SIDES_SHARE = 0.15; // of a hollow's columns, for a side to be named
 const MAX_KINDS = 8;
 
 // what needs a neighbour to stay where it is, placed after everything that stands by itself
@@ -42,24 +47,50 @@ const commonest = (values) => {
     return best;
 };
 
-// the level of the land around the footprint, what lies at each depth below it, and whether snow lies on it
-function surroundings(readBlock, origin, size, maxDepth) {
+// the highest thing of a column that is not air, greenery or a liquid: { y, ground, liquid }, null when not loaded
+function surfaceOf(readBlock, x, z, high, low) {
+    let liquid;
+    for (let y = high; y >= low; y--) {
+        const block = readBlock(x, y, z);
+        if (!block) return null;
+        const nature = natureOf(block.name);
+        if (nature === 'liquid') liquid = block.name === 'lava' ? 'lava' : liquid ?? 'water';
+        if (['air', 'plant', 'liquid', 'foliage'].includes(nature)) continue;
+        return { y, ground: isGround(block), liquid };
+    }
+    return { y: low - 1, ground: true, liquid };
+}
+
+// the columns around the footprint, out to where the rim of a hollow would be, each with how far out it lies
+function columnsAround(readBlock, origin, size, maxDepth) {
+    const edge = LEVEL_REACH + RIM;
     const columns = [];
-    for (let x = origin.x - RING[1]; x < origin.x + size.x + RING[1]; x++) {
-        for (let z = origin.z - RING[1]; z < origin.z + size.z + RING[1]; z++) {
+    for (let x = origin.x - edge; x < origin.x + size.x + edge; x++) {
+        for (let z = origin.z - edge; z < origin.z + size.z + edge; z++) {
             const out = Math.max(origin.x - x, x - (origin.x + size.x - 1), origin.z - z, z - (origin.z + size.z - 1));
-            if (out < RING[0]) continue;
-            for (let y = origin.y + 4; y >= origin.y - maxDepth; y--) {
-                const block = readBlock(x, y, z);
-                if (!block) break;
-                if (!isGround(block)) continue;
-                columns.push({ x, z, top: y, snow: readBlock(x, y + 1, z)?.name === 'snow' });
-                break;
-            }
+            if (out <= 0) continue;
+            const surface = surfaceOf(readBlock, x, z, origin.y + LOOK_UP, origin.y - maxDepth);
+            // ground that goes on above what is looked at is a hill, and says nothing about the level
+            const hill = surface?.y === origin.y + LOOK_UP && isGround(readBlock(x, origin.y + LOOK_UP + 1, z));
+            columns.push({ x, z, out, edge: out === edge, surface, hill });
         }
     }
-    const level = commonest(columns.map(c => c.top));
-    const near = columns.filter(c => Math.abs(c.top - level) <= 1);
+    return columns;
+}
+
+// the level of the land around the footprint, what lies at each depth below it, and whether snow lies on it
+function surroundings(readBlock, origin, columns) {
+    const tops = columns.filter(c => c.out >= RING[0] && c.surface?.ground && !c.surface.liquid && !c.hill &&
+        c.surface.y >= origin.y - LOOK_UP * 2).map(c => ({ x: c.x, z: c.z, out: c.out, top: c.surface.y }));
+    const ring = tops.filter(c => c.out <= RING[1]);
+    const near_level = commonest(ring.map(c => c.top));
+    const wide_level = commonest(tops.map(c => c.top));
+    // a crater can take most of the near ring, which the wider land shows. It only raises the level as far as about
+    // the building's floor: higher land further off is a hill, not what the house stands on
+    const level = near_level === undefined || (wide_level > near_level && wide_level <= origin.y + 2)
+        ? wide_level : near_level;
+    const at_level = (list) => list.filter(c => Math.abs(c.top - level) <= 1);
+    const near = at_level(ring).length >= 8 ? at_level(ring) : at_level(tops);
     const layers = [];
     const soilAt = (depth) => {
         if (layers[depth] === undefined) {
@@ -68,15 +99,140 @@ function surroundings(readBlock, origin, size, maxDepth) {
         }
         return layers[depth];
     };
-    return { level, soilAt, snowy: near.filter(c => c.snow).length * 2 > near.length };
+    const snowy = near.filter(c => readBlock(c.x, c.top + 1, c.z)?.name === 'snow').length * 2 > near.length;
+    return { level, soilAt, snowy };
 }
 
-// the cells missing under and right around the footprint, column by column down to something firm
-function groundFill(readBlock, turned, wants, indexes, origin, maxDepth) {
+// what is missing in one column from start down to something firm. covered: the building or a higher cell lies on it
+function columnFill(readBlock, land, surface, { x, z, start, covered }, maxDepth) {
+    const column = { cells: [], deep: false, unloaded: false, wet: 0, lava: 0 };
+    let y = start;
+    for (; y > start - maxDepth; y--) {
+        const block = readBlock(x, y, z);
+        if (!block) {
+            column.unloaded = true;
+            return column;
+        }
+        if (isFirm(block)) return column;
+        if (natureOf(block.name) === 'liquid') column[block.name === 'lava' ? 'lava' : 'wet']++;
+        let name = land.soilAt(Math.max(0, surface - y));
+        if (GRASSY.includes(name) && (covered || y < start)) name = 'dirt';
+        column.cells.push({ x, y, z, entry: name });
+    }
+    const below = readBlock(x, y, z);
+    column.deep = !!below && !isFirm(below);
+    return column;
+}
+
+// snow on a column that was filled to the level of the land, where snow lies around
+function snowOn(readBlock, land, surface, { x, z, start, covered }) {
+    return land.snowy && !covered && start === surface && readBlock(x, start + 1, z)?.name === 'air'
+        ? [{ x, y: start + 1, z, entry: 'snow' }] : [];
+}
+
+const SIDE_NAMES = ['north', 'east', 'south', 'west'];
+// the side or sides of the footprint a column lies on
+function sidesOf({ x, z }, origin, size) {
+    const out = [origin.z - z, x - (origin.x + size.x - 1), z - (origin.z + size.z - 1), origin.x - x];
+    const most = Math.max(...out);
+    return SIDE_NAMES.filter((_, i) => out[i] === most);
+}
+
+// ground that lies below the land and that the land closes in again. Where it runs on to the edge of what is looked
+// at, or into what is not loaded, it is ground falling away, and no hollow
+function hollows(columns, level) {
+    const at = new Map(columns.map(c => [`${c.x},${c.z}`, c]));
+    const low = (c) => !!c?.surface?.ground && c.surface.y < level;
+    const seen = new Set();
+    const found = [];
+    for (const first of columns) {
+        if (seen.has(first) || !low(first)) continue;
+        seen.add(first);
+        const group = [first];
+        let open = false;
+        for (let i = 0; i < group.length; i++) {
+            const { x, z, edge } = group[i];
+            if (edge) open = true;
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const next = at.get(`${x + dx},${z + dz}`);
+                if (next && next.surface === null) open = true;
+                if (seen.has(next) || !low(next)) continue;
+                seen.add(next);
+                group.push(next);
+            }
+        }
+        if (!open) found.push(group);
+    }
+    return found;
+}
+
+// what lies hollow beyond the ring that is filled anyway: cells to set now, out to around, and what is left to ask
+// about. The owner's yes is to what was asked about, so no other dip in reach is touched
+function levelling(readBlock, land, columns, origin, size, { around, maxDepth }) {
+    const surface = land.level;
+    const now = [];
+    const left = { cells: [], columns: 0, depth: 0, reach: 0, deep: 0, wet: 0, lava: 0, beyond: 0 };
+    const sides = Object.fromEntries(SIDE_NAMES.map(side => [side, 0]));
+    const channel = ({ x, z }) => [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        .some(([dx, dz]) => readBlock(x + dx, surface, z + dz)?.name === 'farmland');
+    // water between farmland is there on purpose
+    const meant = columns.map(c => c.surface?.liquid === 'water' && channel(c) ? { ...c, surface: { ground: false } } : c);
+    for (const group of hollows(meant, surface)) {
+        const filled = group.filter(c => c.out > AROUND).map(c => {
+            const place = { x: c.x, z: c.z, start: surface, covered: false };
+            const column = columnFill(readBlock, land, surface, place, maxDepth);
+            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, surface, place));
+            return { ...c, column };
+        }).filter(c => c.column.cells.length > 0);
+        if (!group.some(c => c.out <= BESIDE)) continue;
+        // one block of one column is how the land is, and not worth a question
+        const lone = group.length === 1 && surface - group[0].surface.y === 1;
+        for (const { x, z, out, column } of filled) {
+            if (out <= around) {
+                now.push({ ...column, out });
+                continue;
+            }
+            if (lone) continue;
+            if (out > LEVEL_REACH) {
+                left.beyond++;
+                continue;
+            }
+            left.cells.push(...column.cells);
+            left.columns++;
+            left.depth = Math.max(left.depth, column.cells.filter(cell => cell.entry !== 'snow').length);
+            left.reach = Math.max(left.reach, out);
+            left.deep += Number(column.deep);
+            left.wet += column.wet;
+            left.lava += column.lava;
+            for (const side of sidesOf({ x, z }, origin, size)) sides[side]++;
+        }
+    }
+    // the far side first: what a call leaves undone then still lies beside the building, and is found again
+    now.sort((a, b) => b.out - a.out);
+    if (left.columns === 0) return { now, hollow: null };
+    left.cells.sort(bottomUp);
+    const named = SIDE_NAMES.filter(side => sides[side] >= left.columns * SIDES_SHARE);
+    return { now, hollow: { ...left, sides: named, materials: soilCounts(left.cells) } };
+}
+
+const bottomUp = (a, b) => a.y - b.y || a.z - b.z || a.x - b.x;
+
+// the cells missing under and around the footprint, column by column down to something firm, and what is hollow
+// further out
+function groundFill(readBlock, turned, wants, indexes, origin, maxDepth, around) {
     const { size } = turned;
-    const land = surroundings(readBlock, origin, size, maxDepth);
+    const columns = columnsAround(readBlock, origin, size, maxDepth);
+    const land = surroundings(readBlock, origin, columns);
     const surface = land.level ?? origin.y - 1;
     const fill = { cells: [], columns: 0, depth: 0, surface, deep: 0, unloaded: 0, blind: land.level === undefined };
+    const add = (column) => {
+        if (column.unloaded) fill.unloaded++;
+        if (column.cells.length === 0) return;
+        fill.deep += Number(column.deep);
+        fill.columns++;
+        fill.depth = Math.max(fill.depth, column.cells.filter(cell => cell.entry !== 'snow').length);
+        fill.cells.push(...column.cells);
+    };
     const wanted = (x, y, z) => wants[indexes[(y * size.z + z) * size.x + x]].name;
     for (let z = -AROUND; z < size.z + AROUND; z++) {
         for (let x = -AROUND; x < size.x + AROUND; x++) {
@@ -86,42 +242,29 @@ function groundFill(readBlock, turned, wants, indexes, origin, maxDepth) {
             const start = Math.min(bottom === VOID ? origin.y : origin.y - 1, surface);
             const covered = inside && (bottom !== VOID ||
                 [1, 2].some(y => y < size.y && !['air', VOID].includes(wanted(x, y, z))));
-            const column = [];
-            let y = start;
-            let firm = false;
-            for (; y > start - maxDepth; y--) {
-                const block = readBlock(origin.x + x, y, origin.z + z);
-                if (!block) {
-                    fill.unloaded++;
-                    break;
-                }
-                if (isFirm(block)) {
-                    firm = true;
-                    break;
-                }
-                let name = land.soilAt(Math.max(0, surface - y));
-                if (GRASSY.includes(name) && (covered || y < start)) name = 'dirt';
-                column.push({ x: origin.x + x, y, z: origin.z + z, entry: name });
-            }
-            if (column.length === 0) continue;
-            if (!firm && y <= start - maxDepth) {
-                const below = readBlock(origin.x + x, y, origin.z + z);
-                if (below && !isFirm(below)) fill.deep++;
-            }
-            fill.columns++;
-            fill.depth = Math.max(fill.depth, column.length);
-            fill.cells.push(...column);
-            const above = { x: origin.x + x, y: start + 1, z: origin.z + z };
-            if (land.snowy && !covered && start === surface && readBlock(above.x, above.y, above.z)?.name === 'air')
-                fill.cells.push({ ...above, entry: 'snow' });
+            const place = { x: origin.x + x, z: origin.z + z, start, covered };
+            const column = columnFill(readBlock, land, surface, place, maxDepth);
+            if (column.cells.length > 0) column.cells.push(...snowOn(readBlock, land, surface, place));
+            add(column);
         }
     }
-    fill.cells.sort((a, b) => a.y - b.y || a.z - b.z || a.x - b.x);
-    return fill;
+    const ring = fill.cells.splice(0);
+    let hollow = null;
+    if (land.level !== undefined) {
+        const level = levelling(readBlock, land, columns, origin, size, { around, maxDepth });
+        level.now.forEach(add);
+        hollow = level.hollow;
+    }
+    // bottom up, and in a layer the order the columns were added in
+    fill.cells.push(...ring);
+    fill.cells.sort((a, b) => a.y - b.y);
+    return { ...fill, hollow };
 }
 
 const tallied = (names) => names.reduce((tally, name) => ({ ...tally, [name]: (tally[name] ?? 0) + 1 }), {});
 const plain = (name) => name.replaceAll('_', ' ');
+// grass grows onto dirt by itself and can hardly be carried
+const soilCounts = (cells) => tallied(cells.map(cell => GRASSY.includes(cell.entry) ? 'dirt' : cell.entry));
 function listCounts(tally) {
     const keys = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
     const shown = keys.slice(0, MAX_KINDS).map(key => `${tally[key]} ${plain(key)}`).join(', ');
@@ -136,6 +279,19 @@ function lie(template, turned, turns) {
         .find(b => b.name.endsWith('_door') && b.properties.half === 'lower' && DOOR_SIDES[b.properties.facing]);
     if (door) return `door on the ${DOOR_SIDES[door.properties.facing]} side`;
     return ['as it is stored', 'turned a quarter clockwise', 'turned half round', 'turned a quarter anticlockwise'][turns];
+}
+
+// said as a finding and a question: levelling land is not part of a repair until the owner says so
+function hollowLine({ sides, columns, depth, cells, materials, reach, deep, wet, lava, beyond }) {
+    const named = sides.length > 1 ? `${sides.slice(0, -1).join(', ')} and ${sides.at(-1)}` : sides[0];
+    const where = sides.length === 4 ? 'all round' : named ? `on the ${named} side` : 'in places';
+    let line = `Beside it the ground is hollowed ${where}: ${columns} columns, up to ${depth} deep, ` +
+        `${cells.length} blocks to level (${listCounts(materials)}).`;
+    if (wet > 0) line += ` ${wet} of them would go into water.`;
+    if (lava > 0) line += ` ${lava} of them would go into lava.`;
+    if (deep > 0) line += ` It goes on deeper in ${deep} columns.`;
+    if (beyond > 0) line += ` ${beyond} columns lie more than ${LEVEL_REACH} blocks out and are not counted.`;
+    return `${line} Not in this plan: ask the owner whether to level it, and only on a yes give repairBuild around ${reach}.`;
 }
 
 function planText(plan, how) {
@@ -167,16 +323,22 @@ function planText(plan, how) {
         lines.push(`Natural blocks where it should be empty: ${listCounts(tallied(debris.map(c => parseEntry(c.found).name)))}.`);
     if (unsure.length > 0) lines.push(`Unsure: ${unsure.join(' ')}`);
     const text = lines.join('\n');
-    return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 3)}...` : text;
+    // the question about the ground is never what gets cut
+    const asked = plan.hollow ? `\n${hollowLine(plan.hollow)}` : '';
+    const room = MAX_TEXT - asked.length;
+    return (text.length > room ? `${text.slice(0, room - 3)}...` : text) + asked;
 }
 
 /**
  * What it takes to make the world match a template placed as { turns, origin }, a match of fit.js:
- * { ok, name, turns, origin, size, counts, place, replace, extra, debris, ground, materials, unsure, text }.
+ * { ok, name, turns, origin, size, counts, place, replace, extra, debris, ground, hollow, materials, unsure, text }.
  * ground.cells and then place are to be set in their order; replace needs the owner's word; extra and debris are
- * only listed. doubt is a sentence about the match itself, such as the text of identify when two are close.
+ * only listed. doubt is a sentence about the match itself, such as the text of identify when two are close. around
+ * is how far out the ground is levelled, up to LEVEL_REACH, and it takes the owner's word to be more than AROUND;
+ * hollow is what lies hollow beyond it, { columns, depth, cells, sides, materials, reach, ... }, or null.
  */
-export function repairPlan(template, placement, readBlock, { itemExists, maxDepth = MAX_DEPTH, doubt } = {}) {
+export function repairPlan(template, placement, readBlock,
+    { itemExists, maxDepth = MAX_DEPTH, doubt, around = AROUND } = {}) {
     try {
         const { turns, origin } = placement ?? {};
         if (!Number.isInteger(turns) || !['x', 'y', 'z'].every(a => Number.isInteger(origin?.[a])))
@@ -187,7 +349,8 @@ export function repairPlan(template, placement, readBlock, { itemExists, maxDept
         const indexes = decodeBlocks(turned);
         const signs = new Map((turned.signs ?? []).map(({ x, y, z, front, back }) => [`${x},${y},${z}`, { front, back }]));
 
-        const ground = groundFill(readBlock, turned, wants, indexes, origin, maxDepth);
+        const ground = groundFill(readBlock, turned, wants, indexes, origin, maxDepth,
+            Math.min(Math.max(around, AROUND), LEVEL_REACH));
         const place = [], replace = [], extra = [], debris = [];
         const counts = { blocks: 0, stands: 0, kin: 0, unloaded: 0 };
         indexes.forEach((index, i) => {
@@ -226,8 +389,7 @@ export function repairPlan(template, placement, readBlock, { itemExists, maxDept
 
         const entries = ordered.map(cell => cell.entry);
         const { items, not_items } = materialsFor({ palette: entries, blocks: entries.map((_, i) => [1, i]) }, itemExists);
-        // grass grows onto dirt by itself and can hardly be carried
-        const soil = tallied(ground.cells.map(cell => GRASSY.includes(cell.entry) ? 'dirt' : cell.entry));
+        const soil = soilCounts(ground.cells);
 
         const unsure = [];
         if (doubt) unsure.push(doubt.slice(0, 500));
@@ -242,6 +404,7 @@ export function repairPlan(template, placement, readBlock, { itemExists, maxDept
             turns, origin: { ...origin }, size, counts,
             place: ordered, replace, extra, debris,
             ground: { cells: ground.cells, columns: ground.columns, depth: ground.depth, surface: ground.surface },
+            hollow: ground.hollow,
             materials: { items, not_items, ground: soil },
             unsure,
         };

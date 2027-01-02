@@ -125,6 +125,10 @@ async function damagedHouse(world, run) {
     await expectBlock(9, 0, 8, 'air');
     // and what it threw into one of the holes
     await set(8, 2, 8, 'gravel');
+    // the crater in front, two deep: natural stone takes the place of the platform under it, which counts as built
+    await fill(5, -1, 10, 8, -1, 12, 'stone');
+    await fill(5, 0, 10, 8, 1, 12, 'air');
+    await expectBlock(8, 0, 12, 'air');
 }
 
 export const tests = [
@@ -163,6 +167,8 @@ export const tests = [
                 assert.match(plan, /To put back: .*oak log/);
                 assert.match(plan, /To put back: .*spruce planks/);
                 assert.match(plan, /To put back: .*cobblestone/);
+                assert.match(plan, /hollowed on the south side: 12 columns, up to 2 deep, 24 blocks to level \(24 dirt\)\./);
+                assert.match(plan, /repairBuild around 4\.\n/);
 
                 await world.gamemode('survival');
                 assert.match(run(`!repairPlan(${call}, "ground")`), /\n-?\d+ -?\d+ -?\d+ dirt$/);
@@ -183,7 +189,21 @@ export const tests = [
                 const second = await run(`!repairBuild(${call})`);
                 console.log(second);
                 assert.match(second, /set 4 of 4 cells\.\nNothing needs repair\./);
-                assert.match(run(`!repairPlan(${call})`), /Nothing needs repair/);
+                // the house is whole and the crater is asked about, not filled
+                assert.match(run(`!repairPlan(${call})`), /Nothing needs repair\.\nBeside it the ground is hollowed/);
+                assert.equal(world.block(6, 1, 11).name, 'air');
+
+                // the owner says yes
+                await world.give('dirt', 32);
+                const third = await run(`!repairBuild(${call}, 40, false, 4)`);
+                console.log(third);
+                assert.match(third, /set 24 of 24 cells\.\nNothing needs repair\./);
+                const after = run(`!repairPlan(${call})`);
+                assert.match(after, /Nothing needs repair\.$/);
+                for (let x = 5; x <= 8; x++)
+                    for (let z = 10; z <= 12; z++)
+                        // grass may have spread onto it already
+                        for (const y of [0, 1]) assert.match(world.block(x, y, z).name, /^(dirt|grass_block)$/, `${x} ${y} ${z}`);
             } finally {
                 remove();
             }
