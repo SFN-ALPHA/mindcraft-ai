@@ -1,17 +1,16 @@
-// The one patrol record of a bot, bots/<bot name>/patrol.json: what was asked for, how far the walk has got, what it
-// has seen and how it ended. It is what a later call goes on from, and what patrolStatus answers from.
+// The one patrol record of a bot in each world (world_files.js): what was asked for, how far the walk has got, what
+// it has seen and how it ended. It is what a later call goes on from, and what patrolStatus answers from.
 
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { recordFile, worldTag } from '../world_files.js';
 import { createCoverage, loadCoverage, saveCoverage } from './coverage.js';
 
 const VERSION = 1;
 const NONE = 'There is no patrol on record.';
 
 export function patrolFile(botName) {
-    if (typeof botName !== 'string' || botName === '' || botName === '.' || /[/\\\0]|\.\./.test(botName))
-        throw new Error(`${JSON.stringify(botName)} is not a valid bot name.`);
-    return path.join('bots', botName, 'patrol.json');
+    return recordFile(botName, 'patrol');
 }
 
 // the ground that can be walked, kept as a record of "seen" columns, so that what is unseen can be told of later
@@ -36,7 +35,7 @@ export function newRecord({ area, pattern, options, ground, now }) {
 export function savePatrol(botName, record) {
     const file = patrolFile(botName);
     const data = { version: VERSION, ...record, coverage: saveCoverage(record.coverage),
-        walkable: saveCoverage(record.walkable) };
+        walkable: saveCoverage(record.walkable), ...worldTag() };
     mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;
     try {
@@ -69,6 +68,7 @@ function check(data) {
     if (!coverage.ok || !walkable.ok) throw new Error('what it had seen cannot be read');
     const record = { ...data, coverage: coverage.coverage, walkable: walkable.coverage };
     delete record.version;
+    delete record.world; // the file's place says it
     return record;
 }
 

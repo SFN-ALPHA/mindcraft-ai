@@ -1,6 +1,7 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync, openSync, fsyncSync, closeSync, renameSync, rmSync } from 'fs'; // fork: atomic save
 import settings from './settings.js';
 import { Compaction, usableSummary } from '../fork/history_compaction.js'; // fork: the summary off the turn
+import { historyFile, worldTag } from '../fork/world_files.js'; // fork: a conversation is of one world
 
 
 // fork: written beside the file and moved over it, so that a crash during a save leaves the old one whole
@@ -25,7 +26,7 @@ export class History {
     constructor(agent) {
         this.agent = agent;
         this.name = agent.name;
-        this.memory_fp = `./bots/${this.name}/memory.json`;
+        this.memory_fp = historyFile(this.name); // fork: history/<world>.json with a world named, else memory.json
         this.full_history_fp = undefined;
 
         mkdirSync(`./bots/${this.name}/histories`, { recursive: true });
@@ -125,7 +126,8 @@ export class History {
                 self_prompting_state: this.agent.self_prompter.state,
                 self_prompt: this.agent.self_prompter.isStopped() ? null : this.agent.self_prompter.prompt,
                 // the timers that are running, with the time each was set at, so that a restart can start them again
-                timers: (this.agent.timers ?? []).map(({ seconds, message, at }) => ({ seconds, message, at }))
+                timers: (this.agent.timers ?? []).map(({ seconds, message, at }) => ({ seconds, message, at })),
+                ...worldTag() // fork: whose world it is, so that no other one takes it over
             };
             replaceFile(this.memory_fp, JSON.stringify(data, null, 2)); // fork
             console.log('Saved memory to:', this.memory_fp);

@@ -1,10 +1,12 @@
 import { existsSync, readdirSync, statSync, readFileSync } from 'fs';
 import path from 'path';
+import { contextFiles } from '../fork/world_files.js'; // fork: a conversation for each world
 
 // A bot's whole history, read from its folder as the agent leaves it (see src/agent/history.js):
 //
 //   histories/<when>.json   one file for each time the agent's process ran: the turns that left its context, in order
 //   memory.json             the turns still in its context, and its memory
+//   history/<world>.json    the same, one for each world, where worlds are named (fork: see world_files.js)
 //
 // One after another, the files in the order they were written and then memory.json's turns, they are every turn
 // the bot has had. A turn is {role, content} and, since turns are stored with it, the time it was added.
@@ -41,16 +43,20 @@ function startedAt(name) {
 /** The parts of a bot's history in order: [{turns, started, live}], the last being what is in its context now. */
 function parts(folder) {
     const out = [];
+    const context = contextFiles(folder); // fork: one file of what is in context for each world
+    const live = context.pop(); // fork: the one written last is in use
     const dir = path.join(folder, 'histories');
-    if (existsSync(dir)) {
-        const files = readdirSync(dir).filter(name => name.endsWith('.json')).map(name => {
-            let written = 0;
-            try { written = statSync(path.join(dir, name)).mtimeMs; } catch { /* gone since it was listed */ }
-            return { name, written };
-        }).sort((a, b) => a.written - b.written || a.name.localeCompare(b.name)); // a run's file is done before the next is begun
-        for (const { name } of files) out.push({ turns: turnsOf(path.join(dir, name)), started: startedAt(name), live: false });
-    }
-    out.push({ turns: turnsOf(path.join(folder, 'memory.json')), started: null, live: true });
+    const files = !existsSync(dir) ? [] : readdirSync(dir).filter(name => name.endsWith('.json')).map(name => {
+        const file = path.join(dir, name);
+        let written = 0;
+        try { written = statSync(file).mtimeMs; } catch { /* gone since it was listed */ }
+        return { file, name, written };
+    });
+    // fork: what is in context in another world takes its place among the runs' files, by when it was written
+    files.push(...context.map(one => ({ ...one, name: path.basename(one.file) })));
+    files.sort((a, b) => a.written - b.written || a.name.localeCompare(b.name)); // a run's file is done before the next is begun
+    for (const { file, name } of files) out.push({ turns: turnsOf(file), started: startedAt(name), live: false });
+    out.push({ turns: live ? turnsOf(live.file) : [], started: null, live: true });
     return out;
 }
 

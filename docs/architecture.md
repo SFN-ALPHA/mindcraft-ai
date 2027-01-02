@@ -51,7 +51,7 @@ A message that contains a command typed the old way, such as `!stats`, runs that
 
 ### History
 
-`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the model rewrites the summary in `history.memory` to include the oldest three quarters, in a quiet moment after the answer (`src/fork/history_compaction.js`): until it has, they stay in the conversation, and then they are removed and appended to a file under `histories/`. A request somebody waits for aborts it; only at `max_messages + 15` turns is it waited for. `History.save` writes the summary and the remaining turns to `memory.json`. A guest's entries are marked as theirs, and a prompt for a guest holds those alone, with no summary or goal ([design/access.md](design/access.md)).
+`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the model rewrites the summary in `history.memory` to include the oldest three quarters, in a quiet moment after the answer (`src/fork/history_compaction.js`): until it has, they stay in the conversation, and then they are removed and appended to a file under `histories/`. A request somebody waits for aborts it; only at `max_messages + 15` turns is it waited for. `History.save` writes the summary and the remaining turns to the world's `history/<world>.json` (`memory.json` without a world; `src/fork/world_files.js`). A guest's entries are marked as theirs, and a prompt for a guest holds those alone, with no summary or goal ([design/access.md](design/access.md)).
 
 ### The prompt
 
@@ -267,7 +267,8 @@ Each bot writes under `bots/<name>/`:
 
 | Path under `bots/<name>/` | Holds |
 | --- | --- |
-| `memory.json` | The rolling summary, the turns in context, the goal and timers |
+| `history/<world>.json` | The rolling summary, the turns in context, the goal and timers of each world; `memory.json` without a world |
+| `scaffold/<world>.json`, `patrol/<world>.json` | The temporary blocks and the patrol of each world ([design/memory.md](design/memory.md#more-than-one-world)) |
 | `histories/` | Turns that have left the context |
 | `memory.db` (with `-wal` and `-shm`) | Long-term memory |
 | `backups/` | Daily database backups (14 days kept) and copies made before a migration |

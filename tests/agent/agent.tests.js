@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { sleep, waitFor } from './site.js';
 import { commandBlock } from '../../src/agent/commands/index.js';
+// the world a started agent is in, unless its test says otherwise: it is where its conversation is saved
+import defaults from '../../settings.js';
 
 // a scripted program ends with the check the coder asks of every program, unless a test is about a program without one
 const code = (source, check = "log(bot, 'CHECK PASSED: read it back.');") => '```\n' + source + (check ? '\n' + check : '') + '\n```';
@@ -269,7 +271,7 @@ export const tests = [
             agent.say('remember the word marmalade');
             await agent.expectOutput(/I will remember marmalade/);
             await sleep(500);
-            const saved = JSON.parse(readFileSync(`./bots/${agent.name}/memory.json`, 'utf8'));
+            const saved = JSON.parse(readFileSync(`./bots/${agent.name}/history/${defaults.world}.json`, 'utf8'));
             const turns = saved.turns.map(turn => turn.content).join('\n');
             assert.match(turns, /remember the word marmalade/);
             assert.match(turns, /I will remember marmalade/);

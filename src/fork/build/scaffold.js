@@ -1,7 +1,7 @@
 // Temporary places to stand: a pillar of cheap blocks, jumped up on, for a cell that no ground the bot can walk to is
-// within reach of, and taken down again. Every block is put on record in bots/<bot name>/scaffold.json before it is
-// placed, so that a crash leaves nothing on the owner's building that the bot does not know of. Placing and digging go
-// through bot._genericPlace and bot.dig, which the block guard wraps. Nothing here throws.
+// within reach of, and taken down again. Every block is put on record, one record for each world (world_files.js),
+// before it is placed, so that a crash leaves nothing on the owner's building that the bot does not know of. Placing
+// and digging go through bot._genericPlace and bot.dig, which the block guard wraps. Nothing here throws.
 //
 // The same record holds the walls of the emergency shelter, as kind 'shelter' (see temporary.js).
 
@@ -10,6 +10,7 @@ import { Vec3 } from 'vec3';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
 import * as mc from '../../utils/mcdata.js';
+import { currentWorld, recordFile, worldTag } from '../world_files.js';
 import { EYE, REACH, getWithinReach, overlaps, walk } from './place.js';
 import { isReplaceable } from './placement.js';
 
@@ -40,13 +41,15 @@ async function until(check, timeout) {
 }
 
 export function scaffoldFile(name) {
-    if (typeof name !== 'string' || name === '' || name === '.' || /[/\\\0]|\.\./.test(name))
-        throw new Error(`${JSON.stringify(name)} is not a valid bot name.`);
-    return path.join('bots', name, 'scaffold.json');
+    return recordFile(name, 'scaffold');
 }
 
-/** The temporary blocks on record, as { x, y, z, block, dimension, kind }: kind is 'scaffold' or 'shelter'. */
-export function readRecord(name) {
+// A block that names another world is not this one's to dig: that cell may hold the owner's own dirt here. One with
+// no world is from a version that knew only one.
+const ofThisWorld = (one) => one.world === undefined || one.world === currentWorld();
+
+// every block in the file, whatever world it names
+function readAll(name) {
     try {
         // records written before there were kinds are all scaffold
         return JSON.parse(readFileSync(scaffoldFile(name), 'utf8')).blocks.map(one => ({ kind: 'scaffold', ...one }));
@@ -57,13 +60,25 @@ export function readRecord(name) {
     }
 }
 
+/**
+ * The temporary blocks of this world on record, as { x, y, z, block, dimension, kind, world }: kind is 'scaffold' or
+ * 'shelter'.
+ */
+export function readRecord(name) {
+    return readAll(name).filter(ofThisWorld);
+}
+
 export function writeRecord(name, blocks) {
+    // what readRecord does not give is not struck off either
+    const others = readAll(name).filter(one => !ofThisWorld(one));
     const file = scaffoldFile(name);
     mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;
     const fd = openSync(temporary, 'w');
     try {
-        writeFileSync(fd, JSON.stringify({ blocks }));
+        // the file says its world as the other records do, and each block says its own
+        const tagged = blocks.map(one => ({ ...one, ...worldTag() }));
+        writeFileSync(fd, JSON.stringify({ ...worldTag(), blocks: [...others, ...tagged] }));
         fsyncSync(fd);
     } finally {
         closeSync(fd);

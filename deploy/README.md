@@ -221,6 +221,36 @@ signatures". A test server in offline mode never checks signatures, so this show
 So the server runs with `enforce-secure-profile=false`, and `viaproxy.yml` has `chat-signing: false`. With signing on
 in ViaProxy and off on the server, whispers are still refused.
 
+## Moving the bot to another world
+
+Three things change, and all three have to agree before the bot is back. In the container:
+
+```sh
+sudo systemctl stop jarvis                  # so it is never in the new world under the old world's name
+sudoedit /etc/viaproxy/viaproxy.yml         # backend.address: GAME_HOST:PORT
+sudoedit /etc/mindcraft/jarvis.env          # "world": "WORLD_NAME" in SETTINGS_JSON
+sudoedit /etc/nftables.d/jarvis-egress.nft  # from_viaproxy: ip daddr GAME_HOST tcp dport PORT
+sudo nft -c -f /etc/nftables.conf           # must print nothing
+sudo systemctl reload nftables
+sudo systemctl restart viaproxy
+sudo systemctl start jarvis
+```
+
+`WORLD_NAME` is a name of your choice for the world, up to 48 of a-z, 0-9, `_` and `-`, starting with a letter or
+digit. In the firewall rule, use the server's IP address ([Egress rules](#egress-rules)). The new server needs the
+[whitelist](#whitelist) entry and the [chat signing](#chat-signing) setting too.
+
+Each world keeps its own records under its name: the conversation summary and turns with the goal and timers, the
+patrol, the temporary blocks, the base book, the storage record and the thoughts. Going back to a world, with its
+name as before, finds them. Do not give one name to two worlds, and do not rename a world.
+
+- **The first start with a release that keeps records per world** takes the single files of before (`memory.json`,
+  `scaffold.json`, `patrol.json`) for the world named at that moment. Start it once in the world they belong to
+  before moving the bot. If the bot was moved before that, move the files by hand into the old world's place, with
+  the bot stopped: `history/<old>.json`, `scaffold/<old>.json` and `patrol/<old>.json` in the bot's folder.
+- **A rollback** to a release from before this does not see the per-world files. To keep a world's conversation
+  there, copy `history/<world>.json` to `memory.json`.
+
 ## Deploy
 
 On the workstation:

@@ -9,7 +9,7 @@ The owner asked on 2026-12-31 for a robust, large memory that the bot saves to a
 | Memory database | Notes, facts and preferences; every conversation turn; a log of every job; points of interest | One SQLite file, `bots/<name>/memory.db` |
 | Base book | Places, zones, rules, access grants, chest labels | `bots/<name>/base.json`, as in the plan |
 | Templates | Structures as relative blocks | `bots/<name>/templates/*.json` |
-| Rolling summary | The model's own short summary and the turns still in context | `bots/<name>/memory.json`, upstream's file, now written atomically |
+| Rolling summary | The model's own short summary and the turns still in context | `bots/<name>/history/<world>.json` ([one for each world](#more-than-one-world); `memory.json`, upstream's file, when no world is named), now written atomically |
 
 The base book and the templates stay as files, because the owner may want to read or edit them. Their entries are also indexed in the database, so one recall finds everything.
 
@@ -69,7 +69,42 @@ Vectors are stored with the name of the model that made them, so changing models
 
 ## More than one world
 
-The owner asked on 2026-12-31 whether the bot's memory is tied to one world, since the bot may also be wanted in a creative world. The store implements this; the instance-per-world services are not built, and the owner has not yet confirmed the proposal:
+The owner asked on 2026-12-31 whether the bot's memory is tied to one world, since the bot may also be wanted in a creative world.
+
+**As built.** The world is the `world` setting. An install is moved from world to world by changing it together with the server it connects to ([deploy/README.md](../../deploy/README.md#moving-the-bot-to-another-world)).
+
+Per world, under `bots/<name>/`:
+
+| Path | Holds |
+| --- | --- |
+| `history/<world>.json` | The rolling summary, the turns in context, the goal and timers |
+| `scaffold/<world>.json` | The temporary blocks (scaffold and shelter) still to be taken down |
+| `patrol/<world>.json` | The patrol, which can be gone on with |
+| `base/<world>.json`, `storage/<world>.json`, `thoughts/<world>.json` | The base book, the storage record, the long thoughts |
+
+`memory.db` is one file whose rows are tagged with their world (below).
+
+The first three were single files (`memory.json`, `scaffold.json`, `patrol.json`) and still are when no world is named. `src/fork/world_files.js` has the one rule:
+
+- At a start with a world named, a single file is renamed to that world's, if the world has none yet. A rename is all or nothing; nothing is copied or deleted. All three go at the start, not when first used, so that a later world cannot get one.
+- A file written with a world named says which in its `world` field. A single file that names another world, or cannot be read, is left where it is and not loaded.
+- A file that cannot be renamed is used where it is, and the rename is tried again.
+- A temporary block also carries its world. One that names another world is not offered, not dug and not struck off, wherever its file lies.
+
+The history page reads every world's turns; the file written last counts as what is in context.
+
+Shared between worlds, under `bots/<name>/`:
+
+- `templates/`, on purpose: a build designed in one world can be built in another.
+- `histories/`, the turns that have left the context, which the history page reads. Nothing puts them back into a prompt.
+- `access.json`: a guest let in stays let in until their time is up, also after a move.
+- `action-code/`, `logs/`, `screenshots/`, `output.log`, `last_profile.json`, `backups/`.
+
+A saved session is a copy of the whole folder, so loading one puts every world's records back to what they were at the save.
+
+An agent without the setting uses the single files, and does not see the per-world ones. That includes one set up or changed on the web page, which does not send `world`.
+
+**The design.** The store implements the first three points; the instance-per-world services are not built, and the owner has not yet confirmed that part:
 
 - **One bot, one memory, every row tagged with its world.** Memories, conversation turns and jobs get a `world` column. Places, events, jobs and anything with a position belong to a world; preferences and facts about people have no world and apply everywhere. The schema has not shipped, so this goes into version 1 with no migration.
 - **Recall is scoped in code.** A search returns the current world's rows and the world-less ones. Another world's rows come back only when asked for, labelled with their world, and never as a place to walk to.
