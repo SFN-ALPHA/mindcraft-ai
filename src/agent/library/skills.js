@@ -4,6 +4,7 @@ import { isChestLike } from '../../fork/storage/containers.js'; // fork: copper 
 import { keptByZone, walksOnly } from '../../fork/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
 import { controlFor, doorSides, ironDoorMoves } from '../../fork/doors.js'; // fork: iron doors and their buttons
 import { shelterRecord, takeShelterDown } from '../../fork/build/temporary.js'; // fork: the shelter's walls are on record
+import { putThroughChests, takeThroughChests } from '../../fork/storage/simple.js'; // fork: chests by exact stacks
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -3123,7 +3124,7 @@ function chestCells(bot, chest) {
 }
 
 /** The block that keeps a chest shut, if any: a whole solid block on top of either half. */
-function chestBlocker(bot, chest) {
+export function chestBlocker(bot, chest) { // fork: storage asks before it walks
     if (chest.name === 'barrel') return null; // fork: a barrel opens whatever is on it
     for (const cell of chestCells(bot, chest)) {
         const above = bot.blockAt(cell.offset(0, 1, 0));
@@ -3135,7 +3136,7 @@ function chestBlocker(bot, chest) {
 }
 
 /** The chests about, nearest first, a double chest once. */
-function nearbyChests(bot, range = 32, count = 8) {
+export function nearbyChests(bot, range = 32, count = 8) { // fork: for storage's chest skills
     const found = bot.findBlocks({ matching: (block) => isChestLike(block.name), maxDistance: range, count: count * 2 }); // fork: copper chests too
     const taken = new Set();
     const chests = [];
@@ -3173,142 +3174,37 @@ export async function openChest(bot, chest, walk = null) { // fork: storage walk
 }
 
 /** The nearest chest that can be opened, for putting in and looking: one shut by a block is passed over. */
-function nearestOpenableChest(bot) {
+export function nearestOpenableChest(bot) { // fork: for storage's chest skills
     const chests = nearbyChests(bot);
     return chests.find(chest => !chestBlocker(bot, chest)) ?? chests[0] ?? null;
-}
-
-/** (y2d) How many more of an item fit: on the stacks of it that are not whole, and in the empty slots. */
-export function roomFor(stacks, empty_slots, itemName, stackSize) {
-    return empty_slots * stackSize + stacks.filter(stack => stack.name === itemName).reduce((sum, stack) => sum + Math.max(0, stackSize - stack.count), 0);
 }
 
 export async function putInChest(bot, itemName, num=-1, chest_block=null) {
     /**
      * Put the given item in the nearest chest.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} itemName, the item or block name to put in the chest.
+     * @param {string} itemName, the item or block name to put in the chest; name#tag for one kind of it.
      * @param {number} num, the number of items to put in the chest. Defaults to -1, which puts all items.
      * @param {Block} chest_block, the chest to use. Defaults to the nearest one.
      * @returns {Promise<boolean>} true if the item was put in the chest, false otherwise.
      * @example
      * await skills.putInChest(bot, "oak_log");
      **/
-    let chest = chest_block ?? nearestOpenableChest(bot);
-    if (!chest) {
-        log(bot, `Could not find a chest nearby.`);
-        return false;
-    }
-    let item = bot.inventory.findInventoryItem(itemName);
-    if (!item) {
-        log(bot, `You do not have any ${itemName} to put in the chest.`);
-        return false;
-    }
-    // every stack of it counts, not the first one found
-    const held = () => bot.inventory.items().filter(stack => stack.name === itemName).reduce((sum, stack) => sum + stack.count, 0);
-    const before = held();
-    let to_put = num === -1 ? before : Math.min(num, before);
-    let chestContainer = await openChest(bot, chest);
-    if (!chestContainer) return false;
-    let problem = '';
-    // (y2d) with no chest named, what does not fit in the nearest goes into the next ones
-    const others = chest_block ? [] : nearbyChests(bot).filter(other => !other.position.equals(chest.position) && !chestBlocker(bot, other));
-    while (true) {
-        problem = '';
-        // only what fits is moved: a deposit into a full chest leaves the stack on the cursor, neither here nor there
-        const want = to_put - (before - held());
-        const room = roomFor(chestContainer.containerItems(), chestContainer.inventoryStart - chestContainer.containerItems().length, itemName, item.stackSize);
-        try {
-            if (Math.min(want, room) > 0) await chestContainer.deposit(item.type, null, Math.min(want, room));
-        } catch (err) {
-            problem = String(err.message ?? err);
-        }
-        if (room < want && !problem) problem = 'full';
-        await chestContainer.close();
-        if (problem) await bot.waitForTicks(4);
-        if (before - held() >= to_put || !/full/i.test(problem) || others.length === 0 || bot.interrupt_code) break;
-        log(bot, `The chest at ${chest.position} is full after ${before - held()} of ${to_put} ${itemName}, trying the next chest.`);
-        chest = others.shift();
-        chestContainer = await openChest(bot, chest);
-        if (!chestContainer) break;
-    }
-    const put = before - held();
-    if (put < to_put) {
-        log(bot, `Put ${put} of ${to_put} ${itemName} in the chest at ${chest.position}${/full/i.test(problem) ? ': the chest is full' : problem ? `: ${problem}` : ''}. You still have ${held()}.`);
-        return false;
-    }
-    log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
-    return true;
+    return await putThroughChests(bot, itemName, num, chest_block); // fork: by exact stacks, through the storage engine
 }
 
 export async function takeFromChest(bot, itemName, num=-1, chest_block=null) {
     /**
      * Take the given item from the nearest chest, potentially from multiple slots. With no chest given, the chests near by are looked through, nearest first, until the item is found.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} itemName, the item or block name to take from the chest.
+     * @param {string} itemName, the item or block name to take from the chest; name#tag for one kind of it.
      * @param {number} num, the number of items to take from the chest. Defaults to -1, which takes all items.
      * @param {Block} chest_block, the chest to use. Defaults to the nearest one.
      * @returns {Promise<boolean>} true if the item was taken from the chest, false otherwise.
      * @example
      * await skills.takeFromChest(bot, "oak_log");
      * **/
-    const chests = chest_block ? [chest_block] : nearbyChests(bot, 32, 6);
-    if (chests.length === 0) {
-        log(bot, `Could not find a chest nearby.`);
-        return false;
-    }
-    let totalTaken = 0;
-    let looked_in = 0;
-    let inventory_full = false;
-    for (const chest of chests) {
-        if (bot.interrupt_code) break;
-        const chestContainer = await openChest(bot, chest);
-        if (!chestContainer) continue;
-        looked_in++;
-
-        // Find all matching items in the chest
-        let matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
-        let totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
-        let remaining = num === -1 ? totalAvailable : Math.min(num - totalTaken, totalAvailable);
-        let taken_here = 0;
-        let problem = '';
-        const heldCount = () => bot.inventory.items().filter(stack => stack.name === itemName).reduce((sum, stack) => sum + stack.count, 0);
-        const held_before = heldCount();
-
-        // Take items from each slot until we've taken enough or run out
-        try {
-            for (const item of matchingItems) {
-                if (remaining <= 0) break;
-                // (y2d) only what there is room for: on a stack of it already held too, not only in an empty slot
-                const room = roomFor(bot.inventory.items(), bot.inventory.emptySlotCount(), itemName, item.stackSize) - taken_here;
-                if (room <= 0) throw new Error('inventory is full');
-                let toTakeFromSlot = Math.min(remaining, item.count, room);
-                await chestContainer.withdraw(item.type, null, toTakeFromSlot);
-                taken_here += toTakeFromSlot;
-                remaining -= toTakeFromSlot;
-            }
-        } catch (err) {
-            problem = String(err.message ?? err);
-        }
-        await chestContainer.close();
-        // (y2d) what counts is what arrived: a withdraw that fails half way has still moved some
-        if (problem) { await bot.waitForTicks(4); taken_here = Math.max(0, heldCount() - held_before); }
-        totalTaken += taken_here;
-        if (taken_here > 0) log(bot, `Successfully took ${taken_here} ${itemName} from the chest${chests.length > 1 ? ` at ${chest.position}` : ''}.`);
-        if (problem) {
-            log(bot, `Could not take ${taken_here > 0 ? 'more' : `any ${itemName}`}: ${/full/i.test(problem) ? `your inventory is full (the chest${chests.length > 1 ? ` at ${chest.position}` : ''} has ${totalAvailable - taken_here} ${itemName})` : problem}.`);
-            inventory_full = true;
-            break;
-        }
-        // all of it was asked for: the first chest that has any is the one. A number is made up from the next ones
-        if (num === -1 ? taken_here > 0 : totalTaken >= num) break;
-    }
-    if (inventory_full) return totalTaken > 0;
-    if (totalTaken === 0 && looked_in > 0 && !bot.interrupt_code)
-        log(bot, looked_in > 1 ? `Could not find any ${itemName} in the ${looked_in} chests looked in.` : `Could not find any ${itemName} in the chest.`);
-    else if (num !== -1 && totalTaken > 0 && totalTaken < num && !bot.interrupt_code)
-        log(bot, `Found only ${totalTaken} of the ${num} ${itemName} asked for.`);
-    return totalTaken > 0;
+    return await takeThroughChests(bot, itemName, num, chest_block); // fork: by exact stacks, through the storage engine
 }
 
 export async function viewChest(bot, chest_block=null) {

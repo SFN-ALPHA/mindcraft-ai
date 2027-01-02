@@ -19,6 +19,10 @@ const WORN = { 5: 'head', 6: 'torso', 7: 'legs', 8: 'feet', 45: 'off-hand' };
 // lists whose order the server does not keep to, also inside a box or a bundle
 const UNORDERED = new Set(['enchantments', 'components', 'removeComponents', 'properties']);
 const MOST_KINDS = 8;
+/** Reasons a move stops short that a caller acts on: the chest full, the bot full, no such kind where it looked. */
+export const CHEST_FULL = 'there is no room for more';
+export const BOT_FULL = 'I have no room for more';
+export const noSuch = (label) => `there is no ${label} there`;
 
 function canonical(value, name) {
     if (Array.isArray(value)) {
@@ -259,7 +263,7 @@ async function movePick(session, side, label, pick, tally) {
         }
         const to = place(window, target, pick.key, item.stackSize);
         if (to === null) {
-            tally.why[label] = deposit ? 'there is no room for more' : 'I have no room for more';
+            tally.why[label] = deposit ? CHEST_FULL : BOT_FULL;
             return true;
         }
         const n = Math.min(left, item.count, item.stackSize - (window.slots[to]?.count ?? 0));
@@ -343,7 +347,7 @@ function choose(bot, window, slots, label, asked, wanted, deposit, tally) {
     const named = slots.filter(slot => window.slots[slot]?.name === name);
     const matching = tag ? named.filter(slot => hasTag(window.slots[slot], tag)) : named;
     if (tag && matching.length === 0 && named.length > 0) {
-        tally.why[label] = `there is no ${label} there. `
+        tally.why[label] = `${noSuch(label)}. `
             + differs(name, kindsOf(named.map(slot => window.slots[slot]), bot.registry));
         return [];
     }

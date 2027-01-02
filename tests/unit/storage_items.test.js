@@ -8,10 +8,10 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Vec3 } from 'vec3';
-import { executeCommand } from '../../src/agent/commands/index.js';
-import { discard, eatToHeal } from '../../src/agent/library/skills.js';
+import { buildCommand, executeCommand } from '../../src/agent/commands/index.js';
+import { discard, eatToHeal, putInChest, takeFromChest } from '../../src/agent/library/skills.js';
 import { createStorageCommands } from '../../src/fork/commands/storage.js';
-import { openStorage } from '../../src/fork/storage/service.js';
+import { openStorage, watchChests } from '../../src/fork/storage/service.js';
 import { guardHands } from '../../src/fork/hands.js';
 import { describe, identity, tagOf } from '../../src/fork/storage/stacks.js';
 import { countContainer, depositInto, withdrawFrom } from '../../src/fork/storage/world.js';
@@ -1063,9 +1063,174 @@ test('a window closing on part of a stack puts all that was in the hand in doubt
 
 test('a tag is refused in plain words by the commands that go by name', async () => {
     useVersion('26.1');
-    for (const name of ['!putInChest', '!takeFromChest', '!givePlayer', '!discard']) {
+    for (const name of ['!givePlayer', '!discard']) {
         const params = { items: { 'diamond_pickaxe#a3f': 1 }, ...(name === '!givePlayer' && { player_name: 'Steve' }) };
         const answer = await executeCommand({}, { name, params });
         assert.match(answer, /takes item names alone, not a tag like #a3f/, name);
     }
+    for (const name of ['putInChest', 'takeFromChest'])
+        assert.deepEqual(buildCommand(name, { items: { 'diamond_pickaxe#a3f': 1 } }).args[0], { 'diamond_pickaxe#a3f': 1 });
+});
+
+// ---- putInChest and takeFromChest, as the commands and the bot's own programs call them ----
+
+// the chests of the room are the ones about, and watched as an agent's are
+function withSkills(game) {
+    watchChests(game.bot, game.agent.storage);
+    game.bot.findBlocks = () => game.room.map(chest => new Vec3(...chest.at));
+    const skill = async (run, ...args) => {
+        game.bot.output = '';
+        const done = await run(game.bot, ...args);
+        return [done, game.bot.output.replace(/Teleported to .*\n/g, '').trim()];
+    };
+    return { ...game, put: (...args) => skill(putInChest, ...args), take: (...args) => skill(takeFromChest, ...args) };
+}
+
+const filled = (over = {}) => ({ ...Object.fromEntries(Array.from({ length: 27 }, (_, i) => [i, item('dirt', 64)])),
+    ...over });
+
+test('chest skills: a plain name does not choose between unlike things, and name#tag does, both ways', async () => {
+    const game = withSkills(await counted({ chests: [{}],
+        inventory: { 9: item('diamond_pickaxe', 1, FORTUNE), 10: item('diamond_pickaxe') } }));
+    const plain_one = stack('diamond_pickaxe', 1);
+    const enchanted = stack('diamond_pickaxe', 1, FORTUNE);
+    const differ = /diamond_pickaxe differs: #000 plain \(1\), #[0-9a-f]{3} fortune 3 \(1\)\. Ask for one as diamond_pickaxe#/;
+
+    let [done, said] = await game.put('diamond_pickaxe', 1);
+    assert.equal(done, false);
+    assert.match(said, /^Put 0 of 1 diamond_pickaxe in the chest at \(1, 64, 2\): /);
+    assert.match(said, differ);
+    assert.match(said, / You still have 2\.$/);
+    assert.deepEqual(game.inChest(0), []);
+
+    assert.deepEqual(await game.put('diamond_pickaxe#000', 1), [true,
+        'Successfully put 1 diamond_pickaxe#000 in the chest.']);
+    assert.deepEqual(game.inChest(0), [plain_one]);
+    assert.deepEqual(game.carried(), [enchanted]);
+    assert.equal((await game.put(`diamond_pickaxe#${tag(FORTUNE)}`, -1))[0], true);
+    assert.deepEqual(game.carried(), []);
+
+    [done, said] = await game.take('diamond_pickaxe', 1);
+    assert.equal(done, false);
+    assert.match(said, /^Could not take any diamond_pickaxe from the chest: /);
+    assert.match(said, differ);
+    assert.deepEqual(game.carried(), []);
+
+    assert.deepEqual(await game.take(`diamond_pickaxe#${tag(FORTUNE)}`, 1), [true,
+        `Successfully took 1 diamond_pickaxe#${tag(FORTUNE)} from the chest.`]);
+    assert.deepEqual(game.carried(), [enchanted]);
+    assert.deepEqual(game.inChest(0), [plain_one]);
+    assert.equal((await game.take('diamond_pickaxe#000', 1))[0], true);
+    assert.deepEqual(game.inChest(0), []);
+    assert.equal(game.carried().length, 2);
+});
+
+test('chest skills: a kind that is not there is looked for in the next chest, and said if in none', async () => {
+    const game = withSkills(setup({ chests: [{ slots: { 0: item('diamond_pickaxe') } },
+        { slots: { 0: item('diamond_pickaxe', 1, FORTUNE) } }] }));
+    const [done, said] = await game.take(`diamond_pickaxe#${tag(FORTUNE)}`, 1);
+    assert.equal(done, true, said);
+    assert.deepEqual(game.carried(), [stack('diamond_pickaxe', 1, FORTUNE)]);
+    assert.deepEqual(game.inChest(0), [stack('diamond_pickaxe', 1)]);
+    const [again, why] = await game.take(`diamond_pickaxe#${tag(FORTUNE)}`, 1);
+    assert.equal(again, false);
+    assert.match(why, /^Could not find any diamond_pickaxe#[0-9a-f]{3} in the 2 chests looked in\.\nThe chest at \(1, 64, 2\): there is no diamond_pickaxe#[0-9a-f]{3} there\. /);
+});
+
+test('chest skills: all of a name or a number of it, and which of several worn ones went', async () => {
+    const game = withSkills(setup({ chests: [{}], inventory: { 9: item('cobblestone', 64),
+        10: item('cobblestone', 36), 11: item('diamond_pickaxe', 1, worn(100)), 12: item('diamond_pickaxe') } }));
+    assert.deepEqual(await game.put('cobblestone'), [true, 'Successfully put 100 cobblestone in the chest.']);
+    assert.equal(sum(game.inChest(0), 'cobblestone'), 100);
+    assert.deepEqual(await game.take('cobblestone', 5), [true, 'Successfully took 5 cobblestone from the chest.']);
+    assert.equal(sum(game.carried(), 'cobblestone'), 5);
+    assert.deepEqual(await game.take('cobblestone'), [true, 'Successfully took 95 cobblestone from the chest.']);
+    assert.equal(sum(game.carried(), 'cobblestone'), 100);
+    const [done, said] = await game.put('diamond_pickaxe', 1);
+    assert.equal(done, true);
+    assert.equal(said, 'Successfully put 1 diamond_pickaxe in the chest. Put in the diamond_pickaxe with 250 of 250 '
+        + 'uses left; 1 more on me, none less worn.');
+    assert.deepEqual(await game.put('bread', 1), [false, 'You do not have any bread to put in the chest.']);
+});
+
+test('chest skills: what a full chest does not take goes into the next, if one is near and none was named', async () => {
+    const chests = [{ slots: filled({ 0: item('cobblestone', 60) }) }, {}];
+    const inventory = { 9: item('cobblestone', 20) };
+    const game = withSkills(setup({ chests, inventory }));
+    assert.deepEqual(await game.put('cobblestone'), [true,
+        'The chest at (1, 64, 2) is full after 4 of 20 cobblestone, trying the next chest.\n'
+        + 'Successfully put 20 cobblestone in the chest.']);
+    assert.deepEqual(game.inChest(1), [stack('cobblestone', 16)]);
+
+    const short = [false, 'Put 4 of 20 cobblestone in the chest at (1, 64, 2): the chest is full. You still have 16.'];
+    const alone = withSkills(setup({ chests: [chests[0]], inventory }));
+    assert.deepEqual(await alone.put('cobblestone'), short);
+    const named = withSkills(setup({ chests, inventory }));
+    assert.deepEqual(await named.put('cobblestone', -1, named.bot.blockAt(new Vec3(1, 64, 2))), short);
+    assert.deepEqual(named.inChest(1), []);
+
+    // the next one will not open: the summary is of the chest that was used, not of that one
+    const shut = withSkills(setup({ chests, inventory }));
+    const open = shut.bot.openBlock;
+    shut.bot.openBlock = (block) => block.position.x === 1 ? open(block) : Promise.reject(new Error('no answer'));
+    assert.deepEqual(await shut.put('cobblestone'), [false,
+        'The chest at (1, 64, 2) is full after 4 of 20 cobblestone, trying the next chest.\n'
+        + 'The chest at (3, 64, 2) did not open.\n' + short[1]]);
+});
+
+test('chest skills: taking stops with a full inventory, and says what the chest still has', async () => {
+    const dirt = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [i + 9, item('dirt', 64)]));
+    const game = withSkills(setup({ chests: [{ slots: { 0: item('cobblestone', 64) } }],
+        inventory: { ...dirt, 44: item('cobblestone', 60) } }));
+    assert.deepEqual(await game.take('cobblestone'), [true, 'Successfully took 4 cobblestone from the chest.\n'
+        + 'Could not take more: your inventory is full (the chest has 60 cobblestone).']);
+    assert.equal(sum(game.carried(), 'cobblestone'), 64);
+});
+
+test('chest skills: a number is made up from several chests', async () => {
+    const game = withSkills(setup({ chests: [{ slots: { 0: item('cobblestone', 5) } }, {},
+        { slots: { 0: item('cobblestone', 10) } }] }));
+    assert.deepEqual(await game.take('cobblestone', 12), [true,
+        'Successfully took 5 cobblestone from the chest at (1, 64, 2).\n'
+        + 'Successfully took 7 cobblestone from the chest at (5, 64, 2).']);
+    assert.deepEqual(await game.take('cobblestone', 50), [true,
+        'Successfully took 3 cobblestone from the chest at (5, 64, 2).\nFound only 3 of the 50 cobblestone asked for.']);
+    assert.deepEqual(await game.take('cobblestone'), [false, 'Could not find any cobblestone in the 3 chests looked in.']);
+});
+
+test('chest skills: a chest on the record is noted, and one that is not stays off it', async () => {
+    const known = withSkills(await counted({ chests: [{}], inventory: { 9: item('cobblestone', 20) } }));
+    await known.put('cobblestone', 15);
+    assert.deepEqual(known.stock('c1').items, { cobblestone: 15 });
+    await known.take('cobblestone', 5);
+    assert.deepEqual(known.stock('c1').items, { cobblestone: 10 });
+
+    const unknown = withSkills(setup({ chests: [{}], inventory: { 9: item('cobblestone', 20) } }));
+    assert.equal((await unknown.put('cobblestone'))[0], true);
+    assert.deepEqual(unknown.agent.storage.chests().chests, []);
+});
+
+test('chest skills: a window that stops answering is said, and nothing is claimed', async () => {
+    const game = withSkills(await counted({ chests: [{}], inventory: { 9: item('cobblestone', 20) } }));
+    game.server.hooks.click = () => game.server.silent = true;
+    const [done, said] = await game.put('cobblestone', 5);
+    assert.equal(done, false);
+    assert.equal(said, 'Put 0 of 5 cobblestone in the chest at (1, 64, 2). I can\'t tell where cobblestone 5 went: look '
+        + 'in the chest at (1, 64, 2) and at what I carry. I stopped because the server did not say what the chest holds.');
+    assert.equal(game.stock('c1').stale, true);
+});
+
+test('chest skills: a stop part-way says what moved', async () => {
+    const stopped = (options) => {
+        const game = withSkills(setup(options));
+        game.server.hooks.click = (n) => { if (n === 2) game.bot.interrupt_code = true; };
+        return game;
+    };
+    const taking = stopped({ chests: [{ slots: { 0: item('cobblestone', 64), 1: item('cobblestone', 36) } }] });
+    assert.deepEqual(await taking.take('cobblestone'), [true, 'Successfully took 64 cobblestone from the chest.']);
+    assert.equal(sum(taking.inChest(0), 'cobblestone'), 36);
+
+    const putting = stopped({ chests: [{}], inventory: { 9: item('cobblestone', 64), 10: item('cobblestone', 36) } });
+    assert.deepEqual(await putting.put('cobblestone'), [false,
+        'Put 64 of 100 cobblestone in the chest at (1, 64, 2). You still have 36.']);
 });

@@ -344,7 +344,7 @@ async function walkTo(bot, cells) {
 
 // goes to a container and opens it: { window } or { error }, with code 'gone' or 'reshaped' if the chest on record
 // is not what stands there
-async function openAt(bot, positions) {
+async function openAt(bot, positions, walk = walkTo) {
     const cells = positions.map(position => new Vec3(...position));
     const where = `at ${positions[0].join(' ')}`;
     // an unloaded chest is only known about once the bot is near it
@@ -366,12 +366,15 @@ async function openAt(bot, positions) {
     };
     let wrong = changed();
     if (wrong) return wrong;
-    const arrived = await walkTo(bot, cells);
+    const arrived = await walk(bot, cells);
     if (bot.interrupt_code) return { error: `I was stopped before I could open the chest ${where}.` };
     const block = bot.blockAt(cells[0]);
     wrong = changed();
     if (wrong) return wrong;
-    if (!arrived || !block) return { error: `I could not get to the chest ${where} without digging or building.` };
+    if (!arrived || !block) {
+        const how = walk === walkTo ? ' without digging or building' : '';
+        return { error: `I could not get to the chest ${where}${how}.` };
+    }
     // from here a window is on its way, and then it is this visit's
     await takeHands(bot);
     // openChest says what is wrong the way skills do, in bot.output: taken from there for the answer
@@ -382,12 +385,12 @@ async function openAt(bot, positions) {
     return window ? { window } : { error: said || `The chest ${where} did not open.` };
 }
 
-async function withContainer(bot, positions, use) {
+async function withContainer(bot, positions, use, walk) {
     let window = null;
     let result;
     try {
         await closeStray(bot);
-        const opened = await openAt(bot, positions);
+        const opened = await openAt(bot, positions, walk);
         if (!opened.window) return { ok: false, error: opened.error, ...(opened.code && { code: opened.code }) };
         window = opened.window;
         result = { ok: true, ...await use(window) };
@@ -418,13 +421,15 @@ async function move(bot, positions, items, options) {
     // until then the inventory does not show what is carried
     await closeStray(bot);
     if (options.exact) await takeOff(bot, options.exact);
-    return await withContainer(bot, positions, async (window) => await moveStacks(bot, window, items, options));
+    return await withContainer(bot, positions,
+        async (window) => await moveStacks(bot, window, items, options), options.walk);
 }
 
 /**
  * Puts items from the inventory into a container, as far as they are held and fit.
  * @param items { name: count }
- * @param options as moveStacks in stacks.js takes: wanted, and exact for the very stacks to put in
+ * @param options as moveStacks in stacks.js takes: wanted, and exact for the very stacks to put in; and walk, a
+ *   function of (bot, cells) that gets to the chest and says whether it did, if not the walk that digs nothing
  * @returns { ok: true, ...what moveStacks tells } or { ok: false, error, code }
  */
 export async function depositInto(bot, positions, items, options) {

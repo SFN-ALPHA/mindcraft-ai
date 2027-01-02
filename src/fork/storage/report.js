@@ -24,6 +24,16 @@ export function age(ms) {
 
 const named = (view, chest) => `${chest.id} (${saidLabel(view, chest)})`;
 
+/** What a move through a chest has to say beyond what went where; `look` names the chest. */
+export function doubtLines(result, look) {
+    const unsure = Object.entries(result.unsure ?? {}).map(([name, count]) => `${name} ${count}`).join(', ');
+    return [
+        unsure && `I can't tell where ${unsure} went: look in ${look} and at what I carry.`,
+        result.broken && `I stopped because ${result.broken}.`,
+        ...Object.values(result.said ?? {}),
+    ].filter(Boolean);
+}
+
 /** Lines up to a length, then a line saying how many were left out; `foot` is kept whatever is cut. */
 export function capLines(lines, { limit, more, foot = null }) {
     const write = (kept) => [...lines.slice(0, kept), kept < lines.length && more(lines.length - kept), foot]

@@ -5,7 +5,7 @@
 import * as world_layer from '../storage/world.js';
 import { carryOut, changedSince, chestsById, countAll, dimensionOf, noteChest, snapshot, standing, total, visitSteps }
     from '../storage/carry.js';
-import { capLines, plural } from '../storage/report.js';
+import { capLines, doubtLines, plural } from '../storage/report.js';
 import { differs, hasTag, kindsOf, splitLabel } from '../storage/stacks.js';
 
 const REPORT_CHARS = 1500;
@@ -713,7 +713,6 @@ export function createStorageCommands(world = world_layer) {
             const short = Object.entries(items).filter(([item, count]) => (result.moved[item] ?? 0) < count)
                 .map(([item, count]) => [item, count - (result.moved[item] ?? 0)]);
             const way = into ? `into ${chest.id}` : `out of ${chest.id}`;
-            const unsure = Object.entries(result.unsure ?? {});
             // one reason for all that has none of its own
             const plainly = short.filter(([item]) => !result.why?.[item]);
             const why = short.filter(([item]) => result.why?.[item]).map(([item]) => {
@@ -727,10 +726,7 @@ export function createStorageCommands(world = world_layer) {
                     + `${plainly.length > 0 && !result.broken ? ` (${into ? 'I do not hold it, or there is no room'
                         : 'it is not there, or I have no room'})` : ''}.`,
                 why.length > 0 && `${why.join('. ')}.`,
-                unsure.length > 0 && `I can't tell where ${listed(result.unsure)} went: look in ${chest.id} and at `
-                    + 'what I carry.',
-                result.broken && `I stopped because ${result.broken}.`,
-                ...Object.values(result.said ?? {}),
+                ...doubtLines(result, chest.id),
                 !recorded.ok && recorded.error,
             ].filter(Boolean).join(' ');
         });

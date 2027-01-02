@@ -189,7 +189,7 @@ export const actionsList = [
         name: '!putInChest',
         description: 'Put items in a chest: the nearest, or the one given.',
         params: {
-            'items': { type: 'ItemCounts', description: 'The items to put in the chest and how many of each, like {"cobblestone": 64, "coal": 12}.' },
+            'items': { type: 'ItemCounts', kinds: true, description: 'The items to put in the chest and how many of each, like {"cobblestone": 64, "coal": 12}; name#tag for one kind of an item.' }, // fork: name#tag
             'chest': CHEST,
         },
         perform: runAsAction(async (agent, items, chest) => {
@@ -202,7 +202,7 @@ export const actionsList = [
         name: '!takeFromChest',
         description: 'Take items from a chest: the nearest, or the one given.',
         params: {
-            'items': { type: 'ItemCounts', description: 'The items to take and how many of each, like {"iron_ingot": 3, "bread": 5}.' },
+            'items': { type: 'ItemCounts', kinds: true, description: 'The items to take and how many of each, like {"iron_ingot": 3, "bread": 5}; name#tag for one kind of an item.' }, // fork: name#tag
             'chest': CHEST,
         },
         perform: runAsAction(async (agent, items, chest) => {

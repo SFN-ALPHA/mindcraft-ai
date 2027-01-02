@@ -99,10 +99,20 @@ Moves are made by `stacks.js`, slot by slot, on all a stack carries; mineflayer'
 
 - **Nothing is counted as moved until the server has sent the window back.** A window that closes, a server that goes silent or an item that turns up in the way stops the run, and the answer says what is not known.
 - **Wear alone does not make two tools different.** Asked for fewer than all, the least worn goes first and the answer says so.
-- **Any other difference is never chosen between.** The answer lists the kinds with a tag each, `#000` for the plain one: `diamond_pickaxe differs: #000 plain (1), #a3f fortune 3 (1)`. The storage commands accept `name#tag`; the commands that go by name alone say that they take no tag. A plan that would have to choose is refused with the same list.
+- **Any other difference is never chosen between.** The answer lists the kinds with a tag each, `#000` for the plain one: `diamond_pickaxe differs: #000 plain (1), #a3f fortune 3 (1)`. The storage commands, `!putInChest` and `!takeFromChest` accept `name#tag`; the commands that go by name alone say that they take no tag. A plan that would have to choose is refused with the same list.
 - **What a plan picked up is delivered first the next time**, by the very stacks taken. A tool worn since counts only if it can be no other: none of the kind was the bot's own, it is not less worn than when taken, and there is one such. What can't be delivered goes back where it came from, or stays named as carried. A death ends the plan's claim on it. Plans are in memory only, so a restart forgets it.
 - **A delivery in doubt is settled at once, never on the next run.** After a run cut short the inventory is asked for, and what has left the bot is counted. With no answer the load is given up and said, so that the bot's own is never sent in its place.
 - **Nothing is equipped, dropped or eaten into a window that is in use** (`src/fork/hands.js`): mineflayer would send those clicks into it. The call fails after a moment while the engine has a chest open or is opening one, and while the action that asked for a window is still running. A window left open by an action that has ended is closed first, and so is one whose contents have not come after five seconds.
+
+## Upstream's chest commands
+
+`!putInChest` and `!takeFromChest`, and `skills.putInChest` and `skills.takeFromChest` that the bot's own programs call, move through the same engine (`simple.js`). There is no other way items go through a chest window.
+
+- **As before:** the nearest chest unless one is given; with none given, what does not fit goes into the next chests, and a number is made up from several.
+- **New for the model:** a plain name no longer picks among unlike items. With a plain and an enchanted sword, asking for one `diamond_sword` moves nothing and lists the kinds; `diamond_sword#000` then asks for the plain one. Asking for all moves all of them. A search through several chests stops at one that would need a choice.
+- **Walking:** as before, which may dig to get there. A chest on the record is walked to as the storage commands walk, digging nothing.
+- **Record:** a chest on it is noted after each visit; one that is not is left off it.
+- **Chests only:** a `chest_block` that a program passes must be a chest or a barrel.
 
 ## The commands
 

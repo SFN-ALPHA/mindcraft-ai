@@ -14,8 +14,14 @@ export function openStorage(agent, options) {
     });
 }
 
+const registries = new WeakMap();
+
+/** The registry of a bot whose chests are watched: for the skills, which have the bot and no agent. */
+export const registryOf = (bot) => registries.get(bot) ?? null;
+
 /** Records the contents of every registered chest as it is closed, and guards the hands: see guardHands. */
 export function watchChests(bot, registry, running) {
+    registries.set(bot, registry);
     // which block a window belongs to is only known by whoever opened it
     const opened = new WeakMap();
     const noting = (open) => async function (target, ...rest) {

@@ -88,7 +88,87 @@ const clearSite = async ({ command, fill }) => {
     await command('/kill @e[type=!player,distance=..40]');
 };
 
+// one chest and the bot in front of it, for upstream's chest commands with a plain and an enchanted pickaxe about
+async function pickaxeChest({ bot, at, command, teleport, expectBlock, gamemode }) {
+    await gamemode('survival');
+    await teleport(1, 0, 6);
+    const p = at(1, 0, 3);
+    await command(`/setblock ${p.x} ${p.y} ${p.z} chest[facing=south,type=single]`);
+    await expectBlock(1, 0, 3, 'chest');
+    const enchantments = (stack) => (stack.components ?? []).map(component => component.type);
+    return {
+        put: (slot, stack) => command(`/item replace block ${p.x} ${p.y} ${p.z} container.${slot} with ${stack}`),
+        carried: () => bot.inventory.items().filter(stack => stack.name === 'diamond_pickaxe').map(enchantments),
+        inside: async () => {
+            const window = await bot.openContainer(bot.blockAt(p));
+            const stacks = window.containerItems().map(stack => [stack.name, stack.count, enchantments(stack)]);
+            window.close();
+            await bot.waitForTicks(4);
+            return stacks;
+        },
+    };
+}
+
 export const tests = [
+    {
+        name: 'chest commands: putInChest leaves the enchanted pickaxe when a plain one is asked for',
+        run: async (world) => {
+            const { bot, command, count } = world;
+            const dir = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-storage-'));
+            try {
+                const { carried, inside } = await pickaxeChest(world);
+                // the enchanted one first, where a move by type would take it
+                await command('/give @s diamond_pickaxe[enchantments={fortune:3}]');
+                await command('/give @s diamond_pickaxe');
+                await waitFor(() => count('diamond_pickaxe') === 2, 3000, 'the pickaxes');
+                const { run } = commandsFor(bot, dir);
+                // the name alone does not choose between them: it says how to
+                const refused = await run('!putInChest', { items: { diamond_pickaxe: 1 } });
+                assert.match(refused, /diamond_pickaxe differs: #000 plain \(1\), #[0-9a-f]{3} fortune 3 \(1\)/, refused);
+                assert.equal(count('diamond_pickaxe'), 2);
+                const put = await run('!putInChest', { items: { 'diamond_pickaxe#000': 1 } });
+                assert.match(put, /Successfully put 1 diamond_pickaxe#000 in the chest\./, put);
+                assert.deepEqual(carried(), [['enchantments']]);
+                assert.deepEqual(await inside(), [['diamond_pickaxe', 1, []]]);
+            } finally {
+                rmSync(dir, { recursive: true, force: true });
+                await clearSite(world);
+            }
+        },
+    },
+    {
+        name: 'chest commands: takeFromChest takes the plain one of two kinds and says which',
+        run: async (world) => {
+            const { bot } = world;
+            const dir = mkdtempSync(path.join(os.tmpdir(), 'mindcraft-storage-'));
+            const opens = ['openContainer', 'openChest', 'openDispenser', 'openBlock'].map(name => [name, bot[name]]);
+            const listeners = bot.listeners('windowClose');
+            try {
+                const { put, carried, inside } = await pickaxeChest(world);
+                await put(0, 'diamond_pickaxe[enchantments={fortune:3}]');
+                await put(1, 'diamond_pickaxe');
+                // a chest on the record: walked to as the storage commands walk, and noted as theirs are
+                const { agent, run } = commandsFor(bot, dir);
+                watchChests(bot, agent.storage);
+                assert.match(await run('!scanStorage', { area: '8' }), /1 chest seen/);
+                const refused = await run('!takeFromChest', { items: { diamond_pickaxe: 1 } });
+                assert.match(refused, /Could not take any diamond_pickaxe from the chest[^:]*: diamond_pickaxe differs/,
+                    refused);
+                assert.deepEqual(carried(), []);
+                const taken = await run('!takeFromChest', { items: { 'diamond_pickaxe#000': 1 } });
+                assert.match(taken, /Successfully took 1 diamond_pickaxe#000 from the chest/, taken);
+                assert.deepEqual(carried(), [[]]);
+                assert.deepEqual(agent.storage.chests('c1').chests[0].stock.items, { diamond_pickaxe: 1 });
+                assert.deepEqual(await inside(), [['diamond_pickaxe', 1, ['enchantments']]]);
+            } finally {
+                for (const [name, open] of opens) bot[name] = open;
+                for (const listener of bot.listeners('windowClose'))
+                    if (!listeners.includes(listener)) bot.off('windowClose', listener);
+                rmSync(dir, { recursive: true, force: true });
+                await clearSite(world);
+            }
+        },
+    },
     {
         name: 'storage commands scan, count, store, fetch and move in a labelled room, and leave a mixed chest alone',
         run: async (world) => {
