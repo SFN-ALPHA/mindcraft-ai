@@ -53,3 +53,15 @@ What the numbers say:
 - The server reuses the cache up to the last message of the previous request, as guessed. The bot's profile now uses `conversing_context`.
 - **Open question for the model host:** with only 130 new tokens the server still spends about 3.5 seconds before generating, where a repeated identical prompt took 0.3 seconds. That looks like a fixed cost each time the conversation advances, perhaps saving a context checkpoint. It is worth a look at the llama-server settings on the model host; it is the largest remaining part of a warm turn.
 - A memory summary or a code-generation request between two chat turns will still evict the chat prompt from the single slot.
+
+## The memory summary is written in quiet moments
+
+Measured on the live bot on 2027-01-01: about every 22 messages the owner's message waited 34 seconds, with nothing said, while the model rewrote the memory summary. The model server has one slot, so the summary cannot run beside the answer either. So `src/fork/history_compaction.js` now writes it later:
+
+- **The turn goes on at once.** A summary starts 3 seconds after the latest turn or request, and only while nobody is being answered and no code is being written.
+- **Nothing is ever in neither place.** The old turns stay in the conversation, and so in the prompt, until the new summary is there. Then those entries are removed and the summary is replaced in the same step, so `memory.json` always holds a matching pair. One cut off by a restart is written again.
+- **It gives way.** Any request somebody waits for aborts it. An aborted, failed or empty summary changes nothing and is tried again.
+- **It has a bound.** At `max_messages + 15` turns the summary is waited for, gives way to nothing, and an owner hears `say.tidy`. If it fails there, every turn is kept and it is not waited for again until 15 more have come.
+- **Without a `thinking` block** nothing can be aborted: the summary still starts only after the answer, and may hold the next message up.
+
+Not measured yet: how often a dropped summary happens in real use, and whether one that was dropped has already pushed the conversation out of the server's prompt cache. A summary that lands changes the prompt, so the turn after it reads the prompt again, as before.

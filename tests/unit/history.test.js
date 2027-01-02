@@ -62,6 +62,7 @@ test('a turn is stored with the time it was added, and the model gets it without
     assert.ok(history.turns[0].time >= before);
     assert.deepEqual(history.getHistory(), [{ role: 'user', content: 'someone: hello' }]);
     for (let i = 0; i < 5; i++) await history.add(i % 2 ? 'someone' : name, 'turn ' + i);
+    await history.compaction.start().done; // add does not wait for it
     assert.ok(summarized.length > 0 && summarized.every(turn => !('time' in turn)), 'the summary is asked for without times');
     const stored = JSON.parse(readFileSync(history.full_history_fp, 'utf8'));
     assert.ok(stored.length > 0 && stored.every(turn => Number.isFinite(turn.time)), 'and the file keeps them');

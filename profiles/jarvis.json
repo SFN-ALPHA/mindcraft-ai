@@ -21,7 +21,8 @@
             "start": ["Let me think about that, sir."],
             "long": ["One moment, sir, still thinking."],
             "still": "Still thinking, sir",
-            "lost": "I ran out of room before I had an answer, sir."
+            "lost": "I ran out of room before I had an answer, sir.",
+            "tidy": ["One moment, sir, I am putting my notes in order."]
         },
         "long_after_seconds": 20,
         "still_every_seconds": 40,

@@ -888,6 +888,7 @@ test('a guest\'s turn keeps their question though it is summarised away while th
     const agent = await withGuests();
     const sent = recording(agent, [async () => {
         for (let i = 0; i < 8; i++) await agent.history.add('Steve', `word ${i}`);
+        await agent.history.compaction.start().done; // the summary lands while the turn runs
         return commandBlock('whoCanTalk');
     }, 'Only Steve and you.']);
     compacting(agent, 6, 4);
@@ -903,8 +904,9 @@ test('a guest\'s turn keeps their question though it is summarised away while th
 test('a guest\'s part of the conversation may start with an answer to them', async () => {
     const agent = await withGuests();
     recording(agent, [async () => { await agent.history.add('Steve', 'a word in between'); return 'Hello, Alex.'; }]);
-    compacting(agent, 4, 1);
+    compacting(agent, 3, 1);
     await agent.handleMessage('Alex', 'hello');
+    await agent.history.compaction.start().done; // written once the answer was out
     let told;
     const answer = agent.prompter.chat_model.sendRequest;
     agent.prompter.chat_model.sendRequest = (turns, prompt) => {

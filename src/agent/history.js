@@ -1,5 +1,6 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync, openSync, fsyncSync, closeSync, renameSync, rmSync } from 'fs'; // fork: atomic save
 import settings from './settings.js';
+import { Compaction, usableSummary } from '../fork/history_compaction.js'; // fork: the summary off the turn
 
 
 // fork: written beside the file and moved over it, so that a crash during a save leaves the old one whole
@@ -45,6 +46,7 @@ export class History {
         this.summary_chunk_size = Math.floor(this.max_messages * percent_to_compact); 
         // chunking reduces expensive calls to promptMemSaving and appendFullHistory
         // and improves the quality of the memory summary
+        this.compaction = new Compaction(this); // fork: it writes the summary when the model is not needed
     }
 
     // a turn is kept with the time it was added, for the records. The model gets its role and content only
@@ -53,13 +55,14 @@ export class History {
         return turns.map(({ role, content }) => JSON.parse(JSON.stringify({ role, content })));
     }
 
-    async summarizeMemories(turns) {
+    async summarizeMemories(turns, take = () => true) { // fork: take: removes what was summarised, or refuses
         console.log("Storing memories...");
         const new_memory = await this.agent.prompter.promptMemSaving(turns);
-        if (!new_memory || new_memory.trim().length === 0) {
+        if (!usableSummary(new_memory)) { // fork: nor is a failed request's sentence a summary
             console.warn('Memory summary came back empty, keeping the old memory.');
             return;
         }
+        if (!take()) return; // fork: in the same tick as the memory changes, so no save sees one without the other
         this.memory = new_memory;
 
         // the model is asked for max_memory_chars. models tend to overshoot a little, and cutting right at the
@@ -107,20 +110,11 @@ export class History {
         if (by) this.agent.access?.said(by, role === 'user' ? said : undefined); // fork: latest words; only a player's own
         this.agent.memory?.archiveTurn(role, name, said); // fork: long-term memory
 
-        // one compaction at a time: not every caller waits for add, and two at once summarized from the same old
-        // memory, so the later one to finish threw the other's away
-        this.compacting = (this.compacting ?? Promise.resolve()).then(() => this.compact()).catch(err => console.error('Error compacting history:', err));
-        await this.compacting;
-    }
-
-    async compact() {
-        if (this.turns.length < this.max_messages) return;
-        let chunk = this.turns.splice(0, this.summary_chunk_size);
-        while (this.turns.length > 0 && this.turns[0].role === 'assistant')
-            chunk.push(this.turns.shift()); // remove until turns starts with system/user message
-
-        await this.summarizeMemories(chunk.map(({ role, content }) => ({ role, content })));
-        await this.appendFullHistory(chunk);
+        // fork: the summary is written later, one at a time (two at once started from the same old memory, and the
+        // later one threw the other's away). Only a conversation at its bound is waited for, and not for the bot's own
+        // words, which nobody is waiting behind
+        this.compaction ??= new Compaction(this);
+        await this.compaction.consider(role === 'assistant' ? null : turn);
     }
 
     async save() {

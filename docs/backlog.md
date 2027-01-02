@@ -4,7 +4,7 @@ Small known issues and decisions that do not belong to a milestone yet. Move an 
 
 ## Bot
 
-- Every 22 messages or so the history is compacted: `History.add` has the model rewrite the memory summary before the turn goes on, which took 34 seconds on the live bot (2027-01-01), with nothing said meanwhile, and an owner's message that arrives during it replaces the one that waited. Do it after the answer, keep the old turns in the prompt until the new summary is there, and let it give way to a real request as the keep-warm request does. Until then, say a holding line.
+- Every 22 messages or so the history is compacted, now in quiet moments (see design/model-latency.md). Still to be seen live: whether a brisk conversation drops the summary so often ("Memory summary dropped" in the journal) that the turns reach the bound and the owner waits after all, and what a dropped summary does to the model server's prompt cache.
 - When a prompt overflows and is retried, the context block can be sent twice (`lmstudio.js`, `text.js`).
 - A spawn failure that exits with code 0 is not retried.
 - In the deploy rehearsal the bot tried `!newAction` to dig to the surface, found it disabled and said so. Milestone 1's commands should cover such basics, so it does not need generated code for them.

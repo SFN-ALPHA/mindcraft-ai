@@ -51,7 +51,7 @@ A message that contains a command typed the old way, such as `!stats`, runs that
 
 ### History
 
-`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the oldest three quarters are removed, the model rewrites the summary in `history.memory` to include them, and the removed turns are appended to a file under `histories/`. `History.save` writes the summary and the remaining turns to `memory.json`. A guest's entries are marked as theirs, and a prompt for a guest holds those alone, with no summary or goal ([design/access.md](design/access.md)).
+`History.add` in `src/agent/history.js` appends a turn with role `user`, `assistant` or `system`. When there are `max_messages` turns, the model rewrites the summary in `history.memory` to include the oldest three quarters, in a quiet moment after the answer (`src/fork/history_compaction.js`): until it has, they stay in the conversation, and then they are removed and appended to a file under `histories/`. A request somebody waits for aborts it; only at `max_messages + 15` turns is it waited for. `History.save` writes the summary and the remaining turns to `memory.json`. A guest's entries are marked as theirs, and a prompt for a guest holds those alone, with no summary or goal ([design/access.md](design/access.md)).
 
 ### The prompt
 
@@ -123,7 +123,7 @@ What is said of a reply is decided in `src/fork/chat.js`:
 | `src/agent/commands/target.js` | The chest commands take a copper chest | `src/fork/storage/containers.js` |
 | `src/agent/mindserver_proxy.js` | A command picked in the web page is marked as the operator's, with an owner's rights | `src/agent/agent.js` (`runUserCommand`) |
 | `src/agent/self_prompter.js` | A goal whose step was refused because of a guest's words waits for an owner | `src/fork/access/service.js` |
-| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename); marks a guest's entries, and gives a guest's prompt those alone | `src/fork/memory/service.js` (through `agent.memory`), `src/fork/access/service.js` (through `agent.access`) |
+| `src/agent/history.js` | Archives every turn; replaces `memory.json` whole (write, sync, rename); marks a guest's entries, and gives a guest's prompt those alone; has the summary written when the model is not needed | `src/fork/memory/service.js` (through `agent.memory`), `src/fork/access/service.js` (through `agent.access`), `src/fork/history_compaction.js` |
 | `src/models/prompter.js` | Sends `conversing_context` after the turns; warns about changing placeholders left in `conversing`; adds `$OWNER`, `$BASE` and `$RECALL`; leaves `$MEMORY` and `$SELF_PROMPT` empty for a guest; gives each model call a thinking depth, which a newer message or a stop aborts | `src/fork/prompt_layout.js`, `src/fork/base/book.js`, `src/fork/access/service.js`, `src/fork/thinking/service.js` |
 | `src/models/lmstudio.js` | With a `thinking` block in the profile, streams the request at the depth of the call | `src/fork/thinking/service.js` |
 | `src/process/agent_process.js` | Delays restarts after quick exits and cancels a pending one on stop or manual start | `src/fork/restart_policy.js` |

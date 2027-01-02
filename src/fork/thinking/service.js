@@ -32,6 +32,7 @@ const DEFAULTS = {
         long: ['One moment, still thinking.'],
         still: 'Still thinking',
         lost: 'I ran out of room before I had an answer.',
+        tidy: ['One moment, I am putting my notes in order.'],
     },
     long_after_seconds: 20,
     still_every_seconds: 40,
@@ -84,6 +85,7 @@ export class Thinking {
         this.conversation = null; // the latest conversation call, which may not have been sent yet
         this.sent = null; // {prompt, turns} of the latest conversation request
         this.warm = new Warm(this);
+        this.compaction = null; // set by the history's compaction once it has something to summarize
     }
 
     get on() {
@@ -107,10 +109,19 @@ export class Thinking {
         if (turn) turn.heard = true;
     }
 
+    /** An owner waits for the memory summary before they can be answered: the one line said for such a call. */
+    tidy(speaker) {
+        const turn = this.latest.get(speaker);
+        if (turn?.who === 'owner') turn.tell(pick(this.config.say.tidy));
+    }
+
     call(purpose, turn = currentTurn()) {
         if (!this.on) return OFF_CALL;
         if (purpose !== 'warm') this.warm.giveWay();
         const call = new Call(this, purpose, turn);
+        // a memory summary is written in quiet moments, and gives way to any request somebody waits for
+        if (purpose === 'memory') this.compaction?.sending(call);
+        else if (purpose !== 'warm') this.compaction?.giveWay();
         if (purpose === 'conversation') {
             // the newer question's answer is the one that is read, and the older one holds the only slot
             this.conversation?.abort();
@@ -182,6 +193,7 @@ class Call {
             quiet?.();
             thinking.running.delete(this);
             thinking.warm.ended();
+            if (this.purpose !== 'memory' && this.purpose !== 'warm') thinking.compaction?.ended();
             // a keep-alive writes its own line
             if (this.purpose !== 'warm') {
                 thinking.log.log(`Thinking: ${this.purpose} at ${this.level} (${this.why}), `

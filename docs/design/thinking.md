@@ -31,6 +31,7 @@ The request fields of each are in the profile, so they can be tuned without code
 - `say.long` once, when a call has run `long_after_seconds` with nothing said in the turn.
 - Every `still_every_seconds` a `say.still` line, five at most per call. The owner also hears the last whole sentence of the thinking (`share_thoughts`).
 - `say.lost` when all allowed tokens went on thinking, also a level lower.
+- `say.tidy` to an owner whose turn has to wait for the memory summary, which happens only at the bound (see [model-latency.md](model-latency.md)). A memory call says no other line.
 - A turn nobody asked for says none of these.
 - A deep turn is asked to write in full and end with a `SAY:` line, and only that line is whispered. A reply over `chat_chars` with no such line is summed up with one `quick` call. The full text goes into the history and the notes, and the whisper ends "Details in thought N."
 - A guest hears replies as before, and nothing of theirs is kept.
