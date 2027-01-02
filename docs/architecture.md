@@ -246,6 +246,10 @@ Upstream holds back a movement packet that follows another within 50 ms. Its own
 
 The delay rule in section 1, kept free of timers and I/O so that it can be tested alone.
 
+### The loop watchdog: `src/fork/loop_watch.js`
+
+A held event loop answers nothing: the server times the bot out, and nothing in the log says what ran. The agent process counts a heartbeat every 250 ms where a worker thread (`loop_watch_worker.js`) can read it. When none has come for `held_ms`, the worker attaches an inspector session to the main thread, pauses it, reads the stack and resumes, then writes `Loop held:` lines to stderr. It does so again at 10 s and 30 s of the same hold, and starts on a new hold at most once a minute. When the loop is back, the main thread says how long it was held. A thread inside a native call cannot be paused, so it gets a line without a stack, as does a capture that a busy machine did not finish in 2 s. No session exists while the loop is healthy, and no port is opened. The profile's block is `loop_watch: { "enabled": true, "held_ms": 3000 }`, on by default.
+
 ## 4. Settings and files
 
 ### How settings reach an agent

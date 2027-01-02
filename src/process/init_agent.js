@@ -3,6 +3,7 @@ import { serverProxy } from '../agent/mindserver_proxy.js';
 import yargs from 'yargs';
 import settings from '../agent/settings.js'; // fork: for installCleanStop
 import { installCleanStop } from '../fork/presence/clean_stop.js'; // fork
+import { startLoopWatch } from '../fork/loop_watch.js'; // fork
 
 const args = process.argv.slice(2);
 if (args.length < 1) {
@@ -42,6 +43,7 @@ const argv = yargs(args)
     try {
         console.log('Connecting to MindServer');
         await serverProxy.connect(argv.name, argv.port);
+        startLoopWatch(settings.profile?.loop_watch); // fork: a held event loop is named, with the stack that holds it
         console.log('Starting agent');
         const agent = new Agent();
         installCleanStop(agent, settings); // fork: a stop by presence leaves the game and closes the memory

@@ -296,6 +296,7 @@ To go back that far, also run `install.sh` from that version's `deploy/` and res
 systemctl status jarvis viaproxy
 journalctl -u jarvis -f
 journalctl -u viaproxy -f
+journalctl -u jarvis | grep "Loop held"   # the agent stopped answering: the stack that held it, and for how long
 ```
 
 The bot's own logs are also in `/var/lib/mindcraft/bots/`.
