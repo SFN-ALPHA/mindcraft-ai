@@ -19,6 +19,20 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 
 *An illustration. The butler is one persona, defined in a profile you can rewrite.*
 
+## In action
+
+![A small oak hut with a door and a window, and the bot standing beside it](docs/images/design-hut.png)
+
+**A hut the bot designed and built.** The design was drawn with the template commands (`!newTemplate`, `!templateSet`, `!templateLayer`) and checked with `!checkTemplate`. `!findSite` found ground where it fits, and one `!repairBuild` built it in survival: 81 of 81 blocks.
+
+| Before | After |
+| --- | --- |
+| ![A house with a corner torn out and a crater in front of it](docs/images/repair-before.png) | ![The same house whole again, and the crater filled](docs/images/repair-after.png) |
+
+**A repair.** A corner of the house is gone and there is a crater at its door. The bot tells which build this is from one wall block (`!identifyBuild`) and lists what the repair takes (`!repairPlan`). `!repairBuild` puts back the wall, the corner post and the roof, and says which planks it still lacks. It fills the crater only once it is told to.
+
+<sub>Drawn from the local test world by [`tools/shots/make.sh`](tools/shots/make.sh), which runs the in-world tests for these two jobs and renders what stands there afterwards. The commands are the bot's real ones, called by the test and not chosen by a model. The flat ground is staged, and the figure marks where the bot stood.</sub>
+
 ## What it does
 
 ### Working today
@@ -153,34 +167,32 @@ No command repairs "the house by the river". The model works the job out from sm
 %%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TB
     ask([You: fix the house by the river])
+    know[(Templates, storage record,<br/>base book, memory)]
 
     subgraph find[Find out: each answers in short text]
         direction LR
         a1[!pointedAt<br/>which block<br/>you mean] --> a2[!identifyBuild<br/>which template,<br/>turned which way] --> a3[!repairPlan<br/>ground to fill,<br/>blocks to set] --> a4[!materialsPlan<br/>what it takes,<br/>from which chest]
     end
 
-    subgraph act[Act: each reports what came of it]
+    subgraph act[Act, then check: each reports what came of it]
         direction LR
-        b1[!getMaterials<br/>take, craft, smelt] --> b2[!repairBuild<br/>set each block,<br/>facing as recorded]
+        b1[!getMaterials<br/>take, craft, smelt] --> b2[!repairBuild<br/>set each block,<br/>facing as recorded] --> b3[!repairPlan again<br/>is anything<br/>still missing?]
     end
 
-    know[(Templates, storage record,<br/>base book, memory)]
-    check{!repairPlan again:<br/>anything still missing?}
-    done([Tells you what was done<br/>and what it still lacks])
+    done([Tells you what was done and what it still lacks])
 
     ask --> find
-    find -- a plan you can change --> act
-    act --> check
-    check -- yes --> find
-    check -- no --> done
     know <-.-> find
+    find -- a plan you can change --> act
+    act -- nothing it can still do --> done
+    act -. missing: plan again .-> find
 
     classDef fork fill:#0b7285,stroke:#08545f,color:#fff
     classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
     classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
     classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
     classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
-    class a1,a2,a3,a4,b1,b2 fork
+    class a1,a2,a3,a4,b1,b2,b3 fork
     class know data
     class ask,done outside
     style find fill:transparent,stroke:#8b949e
@@ -287,6 +299,7 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 | `profiles/`, `settings.js` | The bot's persona, model and settings |
 | `deploy/` | Install, deploy and rollback |
 | `tests/` | Unit tests, in-world tests and upstream's challenge courses |
+| `tools/` | The checks, the importer for the game's structures, and the tool that draws this page's pictures |
 | `docs/` | Status, roadmap, architecture and designs |
 
 ## Built on Mindcraft
