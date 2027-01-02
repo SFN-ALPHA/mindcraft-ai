@@ -8,10 +8,12 @@ ConditionPathExists=/opt/mindcraft-dev/servers/viaproxy/ViaProxy.jar
 User=mctest
 Group=mctest
 WorkingDirectory=/opt/mindcraft-dev/servers/viaproxy
-ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx512M -jar ViaProxy.jar cli --bind-address 127.0.0.1:55936 --backend-address 127.0.0.1:55926 --auth-method NONE
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx512M -XX:ActiveProcessorCount=2 -jar ViaProxy.jar cli --bind-address 127.0.0.1:55936 --backend-address 127.0.0.1:55926 --auth-method NONE
 MemoryMax=1G
 MemorySwapMax=64M
 CPUWeight=30
+# see mc-test@.service
+CPUQuota=30%
 Restart=on-failure
 RestartSec=10
 SuccessExitStatus=143

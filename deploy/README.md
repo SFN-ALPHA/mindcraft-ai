@@ -347,6 +347,22 @@ sudo systemctl start mc-test@t261 mc-test@t264 viaproxy-test
 
 To change a file in one of those folders afterwards, use `sudo`.
 
+### Tests beside a live bot
+
+A container limited by a processor quota (Proxmox's `cpulimit`) still shows every core of the host to the programs in it. When the programs together ask for more than the quota, every process in the container is stopped for the rest of each tenth of a second, whatever its priority. A test run that starts a process for each core it sees, or a Java server that sizes its pools for all of them, uses the quota up at once; the live bot then falls behind on its packets and the game server drops it for a timeout. Seen on 2027-01-02: the bot froze for 40 to 50 seconds twice while unit tests ran beside it.
+
+What keeps that from happening:
+
+- The unit tests run four files at a time (`--test-concurrency=4` in `package.json`).
+- The Java services are told a processor count (`-XX:ActiveProcessorCount=2` in the units).
+- The tests have budgets of their own that together stay under the container's quota and leave the bot room: `CPUQuota=100%` for each test server, `30%` for the test bridge, and for everything the test user runs:
+
+```sh
+sudo systemctl set-property user-1000.slice CPUQuota=170%    # the user that runs the tests; for a quota of 4 cores
+```
+
+To see whether the container is at its quota, measure what it gets: a dozen busy threads for two seconds should get a dozen cores' worth of time, and get the quota's instead.
+
 ## Backup and restore
 
 The whole container is backed up daily. That covers memory, config and the Microsoft token.

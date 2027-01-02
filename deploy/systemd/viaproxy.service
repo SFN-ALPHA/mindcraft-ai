@@ -17,7 +17,7 @@ WorkingDirectory=/var/lib/viaproxy
 ExecStartPre=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh config /etc/viaproxy/viaproxy.yml
 # ViaProxy writes the config file it is given, and does not start when it cannot, so it gets a copy
 ExecStartPre=/usr/bin/install -m 0600 /etc/viaproxy/viaproxy.yml /var/lib/viaproxy/viaproxy.yml
-ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx768M -XX:+DisableAttachMechanism -jar /opt/viaproxy/ViaProxy.jar config viaproxy.yml
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xmx768M -XX:ActiveProcessorCount=2 -XX:+DisableAttachMechanism -jar /opt/viaproxy/ViaProxy.jar config viaproxy.yml
 ExecStartPost=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-guard.sh listen
 TimeoutStartSec=180
 Restart=always

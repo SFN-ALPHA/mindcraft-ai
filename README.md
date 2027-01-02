@@ -40,6 +40,8 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 | **Keeps your chests in order** | A record of every chest: what is in it, its label read from a sign or an item frame, and the layout of a chest room of a hundred chests. It stores, fetches and tidies across all of them, shows a plan before it carries one out, and moves exactly the item meant: an enchanted pickaxe is never taken for a plain one. |
 | **Knows the game's buildings** | The game's own structures, some 1,400 of them, can be imported as templates. It tells which one a building is, however it is turned, and what it is made of. |
 | **Repairs a damaged build** | Lists what a repair takes (ground to fill, blocks to put back with their facing, materials), carries it out with what it has, and says what it still lacks. For what is too high to reach it pillars up on a few blocks of dirt and takes them down again. It notices a crater beside the building and asks before levelling it. |
+| **Builds a copy on a new site** | Asked for a copy of a build it knows, it finds ground near you where it fits (clear, level, dry, not protected), shows the plan and the materials, and builds it from nothing in one go: a small village house in about a minute, a two-storey one in five. |
+| **Cleans up after itself** | The dirt pillar it stood on and the walls it shut itself in with during a fight are on record, and come down again: at once, or at the next quiet moment, also after a restart. |
 | **Plans its supplies** | Asked what a job takes, it works it out down to raw materials, tools and fuel, and says where each comes from: what it carries, then your chests, then the places you named. Give it a list of items or a saved template. |
 | **Patrols and searches** | Walks an area by its perimeter, in lanes, in a spiral, by named stops, at random or towards what it has not yet seen, and reports the mobs, players or blocks you asked it to watch for. It shows the plan first, never digs or tramples on the way, and takes a stopped patrol up where it left off. |
 | **Is there when you are** | Optionally the bot joins when an owner joins and leaves a few minutes after the last owner has gone, by asking the server who is online. |
@@ -54,7 +56,7 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 
 ### Planned
 
-Building from templates · farming as a standing job · jobs that resume after an interruption · a report when you log in · travel through the Nether.
+Editing and designing templates · farming as a standing job · jobs that resume after an interruption · a report when you log in · travel through the Nether.
 
 The day's exact state is in [docs/status.md](docs/status.md); the plan is in [docs/roadmap.md](docs/roadmap.md).
 

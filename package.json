@@ -49,9 +49,9 @@
     "scripts": {
         "postinstall": "patch-package --error-on-fail",
         "start": "node main.js",
-        "test": "node --test \"tests/unit/*.test.js\"",
+        "test": "node --test --test-concurrency=4 \"tests/unit/*.test.js\"",
         "test:agent": "node tests/agent/run.js",
-        "test:all": "node --test \"tests/unit/*.test.js\" && node tests/agent/run.js",
+        "test:all": "node --test --test-concurrency=4 \"tests/unit/*.test.js\" && node tests/agent/run.js",
         "lint:fork": "files=\"$(tools/fork-files.sh)\" && printf '%s' \"$files\" | xargs -r -d '\\n' npx eslint",
         "check": "npm test && npm run lint:fork",
         "challenge": "node tests/challenges/courses/run.js",

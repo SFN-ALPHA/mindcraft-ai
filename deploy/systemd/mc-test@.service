@@ -8,13 +8,17 @@ ConditionPathExists=/opt/mindcraft-dev/servers/%i/server.jar
 User=mctest
 Group=mctest
 WorkingDirectory=/opt/mindcraft-dev/servers/%i
-ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms512M -Xmx1G -jar server.jar --nogui
+ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms512M -Xmx1G -XX:ActiveProcessorCount=2 -jar server.jar --nogui
 # a small heap and a hard cap: two of these with 2G heaps, beside parallel test runs, once took all the memory of the
 # container the live bot runs in
 MemoryHigh=1900M
 MemoryMax=2200M
 MemorySwapMax=128M
 CPUWeight=30
+# A container whose processor limit is a quota shows every core of the host: Java then sizes its pools for all of
+# them, and a burst of theirs uses up the quota, which stops every process in the container, the live bot too.
+# So Java is told a count, and the server has a budget of its own that leaves the bot room
+CPUQuota=100%
 Restart=on-failure
 RestartSec=10
 SuccessExitStatus=143
