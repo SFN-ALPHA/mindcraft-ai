@@ -500,17 +500,23 @@ export async function smeltItem(bot, itemName, num=1, furnace_block=null) {
     let smelted_item = null;
     await new Promise(resolve => setTimeout(resolve, 200));
     let last_collected = Date.now();
+    // fork: and when the furnace was last seen getting on. An item takes 10 s on a server at full speed, longer when it lags
+    let last_sign = Date.now(), progress = 0;
     while (total < num) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         if (furnace.outputItem()) {
             smelted_item = await furnace.takeOutput();
             if (smelted_item) {
                 total += smelted_item.count;
-                last_collected = Date.now();
+                last_collected = last_sign = Date.now(); // fork
             }
         }
-        if (Date.now() - last_collected > 11000) {
-            break; // if nothing has been collected in 11 seconds, stop
+        if (furnace.progress > progress) last_sign = Date.now(); // fork
+        progress = furnace.progress;
+        // fork: stop after 11 s with the arrow no further. And after a minute with nothing collected whatever it shows,
+        // as in a furnace that something else empties
+        if (Date.now() - last_sign > 11000 || Date.now() - last_collected > 60000) {
+            break;
         }
         if (bot.interrupt_code) {
             break;
