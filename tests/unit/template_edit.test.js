@@ -5,11 +5,11 @@ import { gzipSync } from 'zlib';
 import minecraftData from 'minecraft-data';
 import nbt from 'prismarine-nbt';
 import {
-    copyTemplate, emptyTemplate, isImported, problemsText, readEntry, replaceBlocks, resizeTemplate, setBox,
-    templateProblems, turnTemplate, writeLayer,
+    checkText, copyTemplate, emptyTemplate, isImported, problemsText, readEntry, replaceBlocks, resizeTemplate, setBox,
+    templateProblems, turnTemplate, unplaceable, writeLayer,
 } from '../../src/fork/templates/edit.js';
 import { templateFromStructure } from '../../src/fork/templates/structure_nbt.js';
-import { blockAt, describeTemplate, nonAirBlocks, validateTemplate } from '../../src/fork/templates/template.js';
+import { blockAt, describeTemplate, nonAirBlocks, sourceOf, validateTemplate } from '../../src/fork/templates/template.js';
 
 const registry = minecraftData('26.1');
 
@@ -187,6 +187,49 @@ test('a structure of the game is told apart, and a copy of it is not', () => {
     assert.equal(copy.name, 'mine');
     assert.match(copy.notes, /Copied from vanilla_stone/);
     assert.equal(isImported(empty()), false);
+    assert.deepEqual([imported.source, copy.source, empty().source], ['imported', 'designed', 'designed']);
+});
+
+test('a template says where it came from if that was not the world, also one saved before the mark', () => {
+    const designed = empty(1, 1, 1);
+    assert.match(describeTemplate(designed), /\nDesigned [^\n]+, so it has no place in the world\.\nMaterials/);
+    assert.doesNotMatch(describeTemplate(designed), /Captured|\(0, 0, 0\)/);
+
+    const captured = { ...designed, source: undefined };
+    assert.equal(sourceOf(captured), null);
+    assert.match(describeTemplate(captured), /\nCaptured [^\n]+ at \(0, 0, 0\) in overworld\./);
+
+    const old = (notes) => ({ ...captured, notes });
+    const imported = old('Imported from the game\'s own structure files, so it has no place in the world.');
+    assert.equal(sourceOf(imported), 'imported');
+    assert.equal(isImported(imported), true);
+    assert.match(describeTemplate(imported), /\nImported [^\n]+ from the game's own structure files, so it has no place in the world\.\nMaterials/);
+    assert.equal(sourceOf(old('Designed, so it has no place in the world.')), 'designed');
+    assert.equal(sourceOf(old('Copied from x, a structure of the game, so it has no place in the world.')), 'designed');
+    assert.deepEqual(validateTemplate(imported), []);
+    assert.match(validateTemplate({ ...designed, source: 'guessed' }).join(), /neither designed nor imported/);
+});
+
+test('what the builder cannot place is counted by kind and said apart from the problems', () => {
+    const template = make(empty(4, 3, 1),
+        set([0, 0, 0], [1, 0, 0], 'oak_sign'),
+        set([2, 0, 0], [2, 0, 0], 'rail'),
+        set([3, 0, 0], [3, 0, 0], 'oak_door'),
+        set([3, 1, 0], [3, 1, 0], 'oak_door[half=upper]'));
+    assert.deepEqual(unplaceable(template, registry), { oak_sign: 2, rail: 1 });
+    assert.equal(checkText(template, registry, 5),
+        'No problems found.\nThe builder cannot place yet: 2 oak_sign, 1 rail. They are left out when this is built.');
+
+    // a state it cannot reach counts, what the world sets by itself does not
+    const states = make(empty(4, 2, 1),
+        set([0, 0, 0], [0, 0, 0], 'oak_stairs[facing=east,shape=inner_left]'),
+        set([1, 0, 0], [1, 0, 0], 'candle[candles=3]'),
+        set([2, 0, 0], [2, 0, 0], 'oak_trapdoor[half=top,open=true]'),
+        set([3, 1, 0], [3, 1, 0], 'sand'));
+    assert.deepEqual(unplaceable(states, registry), { candle: 1 });
+    assert.match(checkText(states, registry, 5),
+        /^1 problem:[\s\S]*sand would fall[\s\S]*\nThe builder cannot place yet: 1 candle\. It is left out when this is built\.$/);
+    assert.equal(checkText(empty(), registry, 5), 'No problems found.');
 });
 
 test('the check finds halves that are missing or disagree', () => {

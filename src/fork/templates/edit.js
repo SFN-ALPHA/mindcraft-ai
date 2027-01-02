@@ -3,19 +3,19 @@
 // with counts of what changed, or { error } with a sentence. The registry is minecraft-data's or the bot's.
 // Positions are the template's own, from 0 at its lowest west north corner, x east, y up, z south.
 
-import { FALLS, NEEDS_FLOOR } from '../build/placement.js';
+import { cannotPlace, FALLS, NEEDS_FLOOR } from '../build/placement.js';
 import { rotateTemplate } from './rotate.js';
-import { decodeBlocks, FORMAT, formatEntry, materialsFor, MAX_VOLUME, parseEntry, VOID } from './template.js';
+import { decodeBlocks, FORMAT, formatEntry, materialsFor, MAX_VOLUME, parseEntry, sourceOf, VOID } from './template.js';
 
 /** In a written layer, the symbol for a cell that stays as it is. Not one that describeTemplate uses. */
 export const KEEP = '~';
-// how the notes of a template that structure_nbt.js made begin: the only thing that tells one apart
-const IMPORT_NOTE = 'Imported from the game\'s own structure files';
+// more kinds than this that can not be placed are only counted
+const MAX_KINDS = 8;
 const AIR = /^(air|cave_air|void_air)$/;
 const STEP = { north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
 const OPPOSITE = { north: 'south', south: 'north', west: 'east', east: 'west' };
 
-export const isImported = (template) => !!template.notes?.startsWith(IMPORT_NOTE);
+export const isImported = (template) => sourceOf(template) === 'imported';
 
 const cellsOf = (template) => decodeBlocks(template).map(index => template.palette[index]);
 const indexOf = (size, x, y, z) => (y * size.z + z) * size.x + x;
@@ -101,7 +101,7 @@ export function readEntry(text, registry) {
     return { entry, ...parseEntry(entry), given };
 }
 
-/** A template of air of a size, { template } or { error }. It is marked as having no place, as imported ones are. */
+/** A template of air of a size, { template } or { error }. It is marked as designed, which has no place. */
 export function emptyTemplate({ name, x, y, z, now = new Date() }) {
     if (![x, y, z].every(n => Number.isInteger(n) && n > 0))
         return { error: 'The size must be whole numbers of 1 or more along x, y and z.' };
@@ -114,8 +114,10 @@ export function emptyTemplate({ name, x, y, z, now = new Date() }) {
             palette: ['air'],
             blocks: [[x * y * z, 0]],
             materials: {},
+            source: 'designed',
+            // the format wants these: only the time means anything
             captured: { at: now.toISOString(), origin: { x: 0, y: 0, z: 0 }, dimension: 'overworld' },
-            notes: 'Designed, so it has no place in the world.',
+            notes: '',
         },
     };
 }
@@ -123,8 +125,10 @@ export function emptyTemplate({ name, x, y, z, now = new Date() }) {
 /** A copy under another name. A copy of a structure of the game is the bot's own, and can be changed. */
 export function copyTemplate(template, name) {
     const copy = { ...structuredClone(template), name };
-    if (isImported(copy))
-        copy.notes = `Copied from ${template.name}, a structure of the game, so it has no place in the world.`;
+    if (isImported(copy)) {
+        copy.source = 'designed';
+        copy.notes = `Copied from ${template.name}, a structure of the game.`;
+    }
     return { template: copy };
 }
 
@@ -405,4 +409,32 @@ export function problemsText(problems, limit) {
     const lines = problems.slice(0, limit).map(({ x, y, z, text }) => `\n- (${x}, ${y}, ${z}): ${text}`);
     const more = problems.length - limit;
     return `${problems.length} problem${problems.length === 1 ? '' : 's'}:${lines.join('')}${more > 0 ? `\n... and ${more} more.` : ''}`;
+}
+
+/** What the builder can not place, as { block name: how many }. The second half of a door or bed comes with the first. */
+export function unplaceable(template, registry) {
+    const names = template.palette.map(entry => {
+        const block = parseEntry(entry);
+        const { name, properties } = block;
+        if (AIR.test(name) || name === VOID || properties.half === 'upper' || properties.part === 'head') return null;
+        return !wrongWith(name, properties, registry) && cannotPlace(block) ? name : null;
+    });
+    const tally = {};
+    for (const [count, index] of template.blocks) {
+        if (names[index]) tally[names[index]] = (tally[names[index]] ?? 0) + count;
+    }
+    return tally;
+}
+
+/** What the check has to say: the problems, and apart from them what would be left out when it is built. */
+export function checkText(template, registry, limit) {
+    const text = problemsText(templateProblems(template, registry), limit);
+    const tally = unplaceable(template, registry);
+    const names = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
+    if (names.length === 0) return text;
+    const kinds = names.slice(0, MAX_KINDS).map(name => `${tally[name]} ${name}`).join(', ');
+    const more = names.length - MAX_KINDS;
+    const one = names.length === 1 && tally[names[0]] === 1;
+    return `${text}\nThe builder cannot place yet: ${kinds}${more > 0 ? ` and ${more} more kinds` : ''}. ` +
+        `${one ? 'It is' : 'They are'} left out when this is built.`;
 }

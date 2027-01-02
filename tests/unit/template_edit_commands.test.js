@@ -83,6 +83,21 @@ test('mistakes are answered with a sentence, and a structure of the game is only
     assert.match(await run('templateSet', { name: 'my_stone', x1: 5, y1: 0, z1: 0, x2: 0, y2: 0, z2: 0, block: 'stone' }), /reaches outside/);
 });
 
+test('a design has no place to compare with, and says what of it will be left out', async () => {
+    await typed('!newTemplate("signed", 2, 1, 1)');
+    assert.equal(await run('templateSet', { name: 'signed', x1: 0, y1: 0, z1: 0, x2: 0, y2: 0, z2: 0, block: 'oak_sign' }),
+        'Set 1 cell to oak_sign[rotation=8,waterlogged=false]: 1 was air.\n' +
+        'Template "signed": 2 x 1 x 1 (x by y by z), 1 block.\n' +
+        'No problems found.\nThe builder cannot place yet: 1 oak_sign. It is left out when this is built.');
+    assert.match(await run('checkTemplate', { name: 'signed' }), /No problems found\.\nThe builder cannot place yet: 1 oak_sign\./);
+    assert.match(await run('compareTemplate', { name: 'signed' }),
+        /^Template "signed" was designed, so it has no place of its own to compare with\. findSite .*identifyBuild/);
+    // one saved before there was a mark for it
+    assert.match(await run('compareTemplate', { name: 'vanilla_stone' }), /was imported from the game, so it has no place/);
+    assert.match(await run('listTemplates', { word: 'signed' }), /- signed: 2 x 1 x 1, 1 blocks, designed /);
+    assert.match(await run('listTemplates', { word: 'vanilla' }), /1 blocks, imported /);
+});
+
 test('guests may check a template but not change one, and none of these moves the bot', () => {
     for (const { name } of templateEditCommands) {
         const refused = refusalFor(name, { role: 'guest', speaker: 'Alex', owners: ['Steve'] });

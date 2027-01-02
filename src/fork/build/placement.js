@@ -307,3 +307,12 @@ export function placementFor(entry, around, { replacing = false } = {}) {
 
     return { ok: true, wanted: { name, properties: asked }, item, count, offset, fills, merge, ways };
 }
+
+// every cell around firm and full, so that nothing but the block itself can be the reason for a refusal
+const FIRM = () => ({ name: 'stone', properties: {}, solid: true, full: true });
+
+/** Whether placing this block is beyond me wherever it goes: what repairBuild passes over as not placed exactly. */
+export function cannotPlace({ name, properties }) {
+    const plan = placementFor({ name, properties: stateOf(name, properties) }, FIRM, { replacing: true });
+    return !plan.ok && /exactly yet/.test(plan.reason);
+}

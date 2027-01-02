@@ -4,8 +4,7 @@
 import { existsSync } from 'fs';
 import path from 'path';
 import {
-    copyTemplate, emptyTemplate, isImported, problemsText, replaceBlocks, resizeTemplate, setBox, templateProblems,
-    turnTemplate, writeLayer,
+    checkText, copyTemplate, emptyTemplate, isImported, replaceBlocks, resizeTemplate, setBox, turnTemplate, writeLayer,
 } from '../templates/edit.js';
 import { loadTemplate, normalizeName, saveTemplate, templateDir } from '../templates/library.js';
 import { nonAirBlocks } from '../templates/template.js';
@@ -22,16 +21,16 @@ function state(template) {
     const { size } = template;
     let blocks = 0;
     for (const _ of nonAirBlocks(template)) blocks++;
-    return `Template "${template.name}": ${size.x} x ${size.y} x ${size.z} (x by y by z), ${blocks} blocks.`;
+    return `Template "${template.name}": ${size.x} x ${size.y} x ${size.z} (x by y by z), ${blocks} block${blocks === 1 ? '' : 's'}.`;
 }
 
 const report = (agent, what, template) =>
-    `${what}\n${state(template)}\n${problemsText(templateProblems(template, agent.bot.registry), FIRST_PROBLEMS)}`;
+    `${what}\n${state(template)}\n${checkText(template, agent.bot.registry, FIRST_PROBLEMS)}`;
 
 // "20 were air, 4 were cobblestone"
 function wereText(was) {
     const names = Object.keys(was).sort((a, b) => was[b] - was[a]);
-    const parts = names.slice(0, WERE_NAMED).map(name => `${was[name]} were ${name}`);
+    const parts = names.slice(0, WERE_NAMED).map(name => `${was[name]} ${was[name] === 1 ? 'was' : 'were'} ${name}`);
     const rest = names.slice(WERE_NAMED).reduce((sum, name) => sum + was[name], 0);
     return [...parts, ...(rest > 0 ? [`${rest} were other blocks`] : [])].join(', ');
 }
@@ -185,11 +184,11 @@ export const templateEditCommands = [
     },
     {
         name: "!checkTemplate",
-        description: "Look for mistakes in a template: half a door or bed, blocks that would fall or have nothing to hang on. Use it before building a design.",
+        description: "Look for mistakes in a template: half a door or bed, blocks that would fall or have nothing to hang on, and blocks the builder cannot place. Use it before building a design.",
         params: { 'name': nameParam },
         perform: safely('check the template', function (agent, name) {
             const template = loadTemplate(agent.name, name);
-            return `${state(template)}\n${problemsText(templateProblems(template, agent.bot.registry), ALL_PROBLEMS)}`;
+            return `${state(template)}\n${checkText(template, agent.bot.registry, ALL_PROBLEMS)}`;
         })
     },
 ];

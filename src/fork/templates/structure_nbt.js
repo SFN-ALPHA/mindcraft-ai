@@ -134,6 +134,7 @@ function convert(root, { name, now, itemExists }) {
     const template = {
         format: FORMAT,
         name,
+        source: 'imported',
         size: { x: width, y: height, z: depth },
         palette: entries,
         blocks: runs,

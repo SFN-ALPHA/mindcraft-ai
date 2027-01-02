@@ -4,7 +4,7 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { randomUUID } from 'crypto';
 import path from 'path';
-import { nonAirBlocks, validateTemplate } from './template.js';
+import { nonAirBlocks, sourceOf, validateTemplate } from './template.js';
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
@@ -80,7 +80,7 @@ export function loadTemplate(botName, name) {
     return readTemplate(botName, normalizeName(name));
 }
 
-/** Every saved template as { name, size, blocks, at }, or { name, error } for a file that can't be read. */
+/** Every saved template as { name, size, blocks, at }, with source if it has no place, or { name, error } for a file that can't be read. */
 export function listTemplates(botName) {
     const dir = templateDir(botName);
     if (!existsSync(dir)) return [];
@@ -94,7 +94,8 @@ export function listTemplates(botName) {
                 const template = readTemplate(botName, name);
                 let blocks = 0;
                 for (const _ of nonAirBlocks(template)) blocks++;
-                return { name, size: template.size, blocks, at: template.captured.at };
+                const source = sourceOf(template);
+                return { name, size: template.size, blocks, at: template.captured.at, ...(source && { source }) };
             } catch (err) {
                 return { name, error: err.message };
             }

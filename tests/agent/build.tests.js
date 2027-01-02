@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { getCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
-import { templateDir } from '../../src/fork/templates/library.js';
+import { loadTemplate, templateDir } from '../../src/fork/templates/library.js';
 import { placeExact } from '../../src/fork/build/place.js';
 import { readRecord, scaffoldFile } from '../../src/fork/build/scaffold.js';
 import { installGuard } from '../../src/fork/base/guard.js';
-import { parseEntry } from '../../src/fork/templates/template.js';
+import { blockAt, parseEntry } from '../../src/fork/templates/template.js';
 import { sleep, waitFor } from './site.js';
 
 const SPOT = [6, 0, 6];
@@ -159,6 +159,7 @@ function standingOf(world, name) {
 
 const TOWER = 'gametest_tower';
 const HUT = 'gametest_hut';
+const DESIGN = 'gametest_design';
 
 // a hut of 5 by 4 by 5 on grass of its own: plank walls, a door, a window, a slab roof, a torch and a bed inside.
 // Captured as a template, its corner at (4, 1, 4) of the site
@@ -269,6 +270,75 @@ export const tests = [
                 assert.deepEqual(readRecord(bot.username), []);
             } finally {
                 rmSync(path.join(templateDir(bot.username), `${HUT}.json`), { force: true });
+            }
+        }
+    },
+    {
+        name: 'design: a hut made with the template commands is built from nothing on a found site',
+        run: async (world) => {
+            const { bot, at } = world;
+            const run = commandRunner(bot);
+            const remove = () => rmSync(path.join(templateDir(bot.username), `${DESIGN}.json`), { force: true });
+            remove();
+            rmSync(scaffoldFile(bot.username), { force: true });
+            try {
+                const name = `"${DESIGN}"`;
+                const walls = '"PPPPP/P...P/P...P/P...P/PPPPP"';
+                const doorway = '"~~~~~/~~~~~/~~~~~/~~~~~/~~D~~"';
+                run(`!newTemplate(${name}, 5, 4, 5)`);
+                run(`!templateSet(${name}, 0, 0, 0, 4, 0, 4, "oak_planks")`);
+                run(`!templateLayer(${name}, 1, ${walls}, "P=oak_planks", 2)`);
+                const half = run(`!templateLayer(${name}, 1, ${doorway}, "D=oak_door[facing=north,half=lower]")`);
+                console.log(half);
+                assert.match(half, /1 problem:\n- \(2, 1, 4\): the upper half of this oak_door is missing above it\./);
+                const whole = run(`!templateLayer(${name}, 2, ${doorway}, "D=oak_door[facing=north,half=upper]")`);
+                assert.match(whole, /\nNo problems found\.$/);
+                run(`!templateSet(${name}, 0, 2, 2, 0, 2, 2, "glass")`);
+                run(`!templateSet(${name}, 0, 3, 0, 4, 3, 4, "oak_slab")`);
+                const checked = run(`!checkTemplate(${name})`);
+                console.log(checked);
+                assert.match(checked, /5 x 4 x 5 \(x by y by z\), 82 blocks\.\nNo problems found\.$/);
+
+                await world.fill(0, 0, 0, 14, 0, 14, 'grass_block');
+                await world.teleport(7, 1, 7);
+                const sites = run(`!findSite(${name}, 0, 10)`);
+                console.log(sites);
+                const site = sites.match(/turns 0 \([^)]*\), x (-?\d+), y (-?\d+), z (-?\d+)/);
+                assert.ok(site, sites);
+                const [x, y, z] = site.slice(1).map(Number);
+                // the door is a layer up, so the floor goes into the ground
+                assert.equal(y, at(0, 0, 0).y);
+
+                const call = `${name}, 0, ${x}, ${y}, ${z}`;
+                await world.command('/kill @e[type=item]');
+                await ready(world, { oak_planks: 64, oak_slab: 32, oak_door: 1, glass: 1, dirt: 16 }, [1, 1, 13]);
+                assert.match(run(`!repairPlan(${call})`), /^Building gametest_design, /);
+                let done = '';
+                for (let i = 0; i < 4 && !done.includes('The build is complete.'); i++) {
+                    done = await run(`!repairBuild(${call})`);
+                    console.log(done);
+                }
+                assert.match(done, /The build is complete\./);
+
+                const design = loadTemplate(bot.username, DESIGN);
+                const zero = at(0, 0, 0);
+                const standing = (dx, dy, dz) => world.block(x - zero.x + dx, y - zero.y + dy, z - zero.z + dz);
+                const differs = [];
+                for (let dy = 0; dy < 4; dy++)
+                    for (let dz = 0; dz < 5; dz++)
+                        for (let dx = 0; dx < 5; dx++) {
+                            const wanted = blockAt(design, dx, dy, dz).name;
+                            const found = standing(dx, dy, dz).name;
+                            if (found !== wanted) differs.push(`${dx} ${dy} ${dz}: ${found}, not ${wanted}`);
+                        }
+                assert.deepEqual(differs, []);
+                for (const [dy, half_of_door] of [[1, 'lower'], [2, 'upper']]) {
+                    const { facing, half: found } = standing(2, dy, 4).getProperties();
+                    assert.deepEqual([facing, found], ['north', half_of_door]);
+                }
+                assert.deepEqual(readRecord(bot.username), []);
+            } finally {
+                remove();
             }
         }
     },

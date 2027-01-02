@@ -17,6 +17,10 @@ export const IGNORED_PROPERTIES = ['powered', 'lit', 'open', 'age', 'moisture', 
     'waterlogged', 'occupied', 'triggered', 'extended', 'honey_level', 'power'];
 
 const AIR_NAMES = ['air', 'cave_air', 'void_air'];
+// how the notes end of a template saved before source was a field, which is all that tells it has no place
+const NO_PLACE_NOTE = 'so it has no place in the world.';
+const IMPORT_NOTE = 'Imported from the game\'s own structure files';
+const SOURCES = ['designed', 'imported'];
 const ENTRY = /^([a-z0-9_]+)(?:\[([a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*)\])?$/;
 
 /** The palette entry of a block: its name, then all of its properties in sorted key order. */
@@ -119,6 +123,13 @@ export function captureTemplate(readBlock, corner1, corner2, { name, by, dimensi
     return template;
 }
 
+/** 'designed' or 'imported' for a template that has no place in the world, null for one that was taken from it. */
+export function sourceOf(template) {
+    if (template.source) return template.source;
+    if (template.notes?.startsWith(IMPORT_NOTE)) return 'imported';
+    return template.notes?.endsWith(NO_PLACE_NOTE) ? 'designed' : null;
+}
+
 /** A list of what is wrong with a loaded template, empty when it can be used. */
 export function validateTemplate(object) {
     const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -164,6 +175,9 @@ export function validateTemplate(object) {
     if (!isObject(captured) || typeof captured.at !== 'string' || typeof captured.dimension !== 'string' ||
         !['x', 'y', 'z'].every(a => Number.isInteger(captured.origin?.[a])))
         problems.push('the capture information (at, origin, dimension) is missing or damaged');
+
+    // captured then holds when it was made, and a place that means nothing
+    if (object.source !== undefined && !SOURCES.includes(object.source)) problems.push('the source is neither designed nor imported');
 
     if (object.signs !== undefined) {
         const valid = (sign) => isObject(sign) && typeof sign.front === 'string' && typeof sign.back === 'string' &&
@@ -274,8 +288,15 @@ export function describeTemplate(template, { layer, itemExists } = {}) {
     delete not_items.air;
     const { x, y, z } = captured.origin;
     let res = `Template "${template.name}": ${size.x} x ${size.y} x ${size.z} (x by y by z), ${total} blocks.`;
-    res += `\nCaptured ${captured.at} at (${x}, ${y}, ${z}) in ${captured.dimension}${captured.by ? ` for ${captured.by}` : ''}.`;
-    if (template.notes) res += `\nNotes: ${template.notes}`;
+    const source = sourceOf(template);
+    if (source) {
+        const how = source === 'designed' ? `Designed ${captured.at}` : `Imported ${captured.at} from the game's own structure files`;
+        res += `\n${how}, ${NO_PLACE_NOTE}`;
+    } else {
+        res += `\nCaptured ${captured.at} at (${x}, ${y}, ${z}) in ${captured.dimension}${captured.by ? ` for ${captured.by}` : ''}.`;
+    }
+    // a note that only says there is no place has been said
+    if (template.notes && !(source && template.notes.endsWith(NO_PLACE_NOTE))) res += `\nNotes: ${template.notes}`;
     res += `\nMaterials: ${listCounts(items) || 'none'}`;
     if (Object.keys(not_items).length > 0) res += `\nAlso in it, but not items: ${listCounts(not_items)}`;
     if (!chosen && size.x * size.y * size.z > MAX_MAP_BLOCKS)

@@ -2,7 +2,9 @@
 // They only read the world and the bot's own files, so they are queries.
 
 import { Vec3 } from 'vec3';
-import { captureTemplate, compareTemplate, describeComparison, describeTemplate, nonAirBlocks } from '../templates/template.js';
+import {
+    captureTemplate, compareTemplate, describeComparison, describeTemplate, nonAirBlocks, sourceOf,
+} from '../templates/template.js';
 import { deleteTemplate, listTemplates, loadTemplate, saveTemplate } from '../templates/library.js';
 
 export const dimensionOf = (bot) => String(bot.game.dimension).replace(/^minecraft:/, '');
@@ -61,7 +63,7 @@ export function listText(templates, word = '') {
         return wanted ? `No template has "${wanted}" in its name.` : 'There are no templates yet. captureTemplate makes one.';
     const line = (t) => t.error
         ? `\n- ${t.name}: unreadable. ${t.error}`
-        : `\n- ${t.name}: ${t.size.x} x ${t.size.y} x ${t.size.z}, ${t.blocks} blocks, captured ${t.at}`;
+        : `\n- ${t.name}: ${t.size.x} x ${t.size.y} x ${t.size.z}, ${t.blocks} blocks, ${t.source ?? 'captured'} ${t.at}`;
     if (shown.length <= MAX_LISTED) return 'TEMPLATES' + shown.map(line).join('');
     const groups = new Map();
     for (const t of shown) {
@@ -125,6 +127,12 @@ export const templateCommands = [
         params: { 'name': nameParam },
         perform: safely('compare the template', function (agent, name) {
             const template = loadTemplate(agent.name, name);
+            const source = sourceOf(template);
+            if (source) {
+                return `Template "${template.name}" was ${source === 'designed' ? 'designed' : 'imported from the game'}, so it has no place ` +
+                    'of its own to compare with. findSite chooses a site to build it. For a building that stands, identifyBuild ' +
+                    'finds which template it is, and repairPlan then compares the two there.';
+            }
             const dimension = dimensionOf(agent.bot);
             if (template.captured.dimension !== dimension)
                 return `Template "${template.name}" was captured in ${template.captured.dimension} and you are in ${dimension}. Go there to compare it.`;
