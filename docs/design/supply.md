@@ -56,7 +56,17 @@ The model does the deciding; tools give it the facts and carry out the long part
 
 ## The materials plan
 
-The planning behind `!materialsPlan` is in `src/fork/supply/`, as logic with no game in it; the command and the carrying out are not built yet. `materialsPlan(wants, context)` answers what it takes to end up with a list of items: the steps in the order they can be done, what comes out of which chest, what is to be gathered and from where, what is missing, which choices it made, and the same in short text (at most about 1,500 characters) for the model to read. It proposes; the owner and the model change it by asking again with a preference, and plan again after each stage or failure with what the bot then carries.
+The planning behind `!materialsPlan` is in `src/fork/supply/`, as logic with no game in it, and the command is in `src/fork/commands/supply.js`; the carrying out is not built yet. `materialsPlan(wants, context)` answers what it takes to end up with a list of items: the steps in the order they can be done, what comes out of which chest, what is to be gathered and from where, what is missing, which choices it made, and the same in short text (at most about 1,500 characters) for the model to read. It proposes; the owner and the model change it by asking again with a preference, and plan again after each stage or failure with what the bot then carries.
+
+The command only reads. Its arguments are `items` (as for the other commands: `{"chest": 10, "furnace": 1}`) or `template` (a saved template, to plan its materials), exactly one of the two, and `prefer` (optional, such as `"spruce, avoid coal"`). It hands the planner what the bot carries, the counted chests of the dimension it is in, the sources in the base book, and a crafting table or furnace within 32 blocks. A command typed in chat, `!materialsPlan("chest", 10)`, can give items only. Guests may ask it. One answer, from a bot with 8 oak planks beside a crafting table and no chests on record:
+
+```
+Plan for 1 chest: 1 step.
+1. craft 1 chest from 8 oak_planks
+Already have: crafting_table nearby.
+Chose: oak for chest: oak_planks is carried (also possible: spruce, birch, jungle, acacia, ...).
+Storage is not known, so nothing is taken from chests.
+```
 
 Its rules:
 
@@ -79,7 +89,7 @@ Known gaps: furnace recipes and fuel values are a built-in table, since the game
 ## Order to build it in
 
 1. Built: new zone kinds (`lumber`, `mine`, `build`) in the base book and the guard, and sources, with the commands to set and list them.
-2. `!materialsPlan`, using the storage record.
+2. Built: `!materialsPlan`, using the storage record.
 3. Jobs that survive interruption (addition B), with gathering from a source as the first kind of job.
 4. The tree farm and the mine as working zones (plant, grow, cut; dig inside the box and light it).
 5. `!surveyRoom` and the placing commands.

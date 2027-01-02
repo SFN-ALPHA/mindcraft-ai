@@ -23,6 +23,7 @@ import { tests as thinking_tests } from './thinking.tests.js'; // fork: thinking
 import { tests as access_tests } from './access.tests.js'; // fork: who the bot listens to
 import { tests as door_tests, agent_tests as door_agent_tests } from './doors.tests.js'; // fork: iron doors
 import { tests as build_tests } from './build.tests.js'; // fork: placing a block in its state
+import { tests as supply_tests } from './supply.tests.js'; // fork: the materials plan
 
 const argv = yargs(hideBin(process.argv))
     .version(false) // fork: yargs keeps --version for the program's own, which would hide the option below
@@ -44,7 +45,7 @@ const HOME = [2, 0, 2];
 const select = (tests, group) => tests.filter(test =>
     (!argv.only || argv.only === group) &&
     (!argv.filter || argv.filter.toLowerCase().split('|').some(text => test.name.toLowerCase().includes(text)))); // fork: several texts
-const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests, ...storage_tests, ...build_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests, storage_tests, build_tests
+const selected_skill_tests = select([...skill_tests, ...sandbox_tests, ...template_tests, ...memory_tests, ...base_tests, ...guard_tests, ...door_tests, ...storage_tests, ...build_tests, ...supply_tests], 'skills'); // fork: template_tests, memory_tests, base_tests, guard_tests, door_tests, storage_tests, build_tests, supply_tests
 const selected_agent_tests = select([...agent_tests, ...access_tests, ...door_agent_tests, ...thinking_tests], 'agent'); // fork: access_tests, door_agent_tests, thinking_tests
 const failures = [];
 let passed = 0;

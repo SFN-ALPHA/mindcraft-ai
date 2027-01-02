@@ -19,7 +19,7 @@ export const POLICY = Object.freeze({
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
         '!compareTemplate', '!identifyBuild', '!repairPlan', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk'], { guest: true }),
     // what the chest registry already holds
-    ...group(['!storageOverview', '!storageSection', '!whereIs', '!chestInfo', '!stockReport'], { guest: true }),
+    ...group(['!storageOverview', '!storageSection', '!whereIs', '!chestInfo', '!stockReport', '!materialsPlan'], { guest: true }),
     // moving and looking: over when the request is over
     ...group(['!stop', '!goTo', '!goToPlace', '!follow', '!moveAway', '!goToSurface', '!lookAt', '!viewChest',
         '!showVillagerTrades'], { guest: true, body: true }),
