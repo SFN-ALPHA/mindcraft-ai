@@ -29,6 +29,7 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 | **Answers fast on local hardware** | Prompts are laid out so a local model server reuses what it has already read: about 7 seconds a turn where it was 20, on one consumer GPU. |
 | **Remembers** | A long-term store of facts, preferences, places and events, recalled by keyword, by meaning and by distance from where it stands. Backed up daily, and never deleted on the model's say-so. |
 | **Knows your base** | Named places, zones and standing rules, kept per world in a file you can read and edit. |
+| **Moves between your worlds** | Memory, base book, storage record and conversation are kept apart for each world. One command on the deploy side moves the bot to another of your servers and undoes itself if the bot does not come up there. |
 | **Protects what you built** | Inside a protected zone it cannot dig or place a block: not by command, not by skill, not by code it wrote itself. |
 | **Listens only to you** | Other players never reach the model. You can let a guest in for a while, in plain words. A guest gets simple chores and items, hears only their own answers, and learns nothing of your conversations. |
 | **Gets through doors** | Opens and shuts every door, gate and trapdoor on its way, and works an iron door by its button, lever or plate. |
