@@ -224,11 +224,13 @@ See [design/supply.md](design/supply.md).
 
 ### Patrol: `src/fork/patrol/`
 
-Routes over an area, worked out by code because steering step by step would take a model turn every few blocks. It is pure logic: nothing walks the routes yet.
+Routes over an area, worked out by code because steering step by step would take a model turn every few blocks. The routes are pure logic; a job walks them and reports what it sees, and the model decides what to do about it. The commands are in `src/fork/commands/patrol.js`.
 
 - `area.js` turns an area into the cells the bot can walk to and back from, and finds paths between them. The world reaches it only as a `standAt` function.
 - `routes.js` makes one route per pattern (perimeter, lawnmower, spiral, waypoint round, random, frontier), with a line to tell the owner.
 - `coverage.js` records what of an area has been seen, and turns it into plain data for saving.
+- `ground.js` reads the `standAt` function from the loaded world. `walk.js` walks a route, `watch.js` says what was seen at a point, and `record.js` keeps the one record per bot that a later call goes on from.
+- The route is walked with `walkCarefully` of `src/fork/walk.js`, shared with the chest room, which neither digs, places nor tramples.
 
 See [design/patrol.md](design/patrol.md).
 

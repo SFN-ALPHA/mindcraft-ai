@@ -7,6 +7,7 @@ import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
 import { goToPosition, openChest } from '../../agent/library/skills.js';
 import { freeHands, takeHands } from '../hands.js';
+import { walkCarefully } from '../walk.js';
 import { isChestLike, joins, pairs } from './containers.js';
 import { closeChest, closeStray, contents, moveStacks, takeOff } from './stacks.js';
 
@@ -21,7 +22,6 @@ const TILE = 16;
 // frames and what is in them arrive a moment after the bot does
 const SETTLE_TICKS = 15;
 const REACH = 4;
-const STALL_MS = 15_000;
 
 const dimensionOf = (bot) => String(bot.game.dimension).replace(/^minecraft:/, '');
 const plus = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -340,46 +340,6 @@ async function walkTo(bot, cells) {
     if (bot.modes?.isOn('cheat')) return await goToPosition(bot, cells[0].x, cells[0].y, cells[0].z, 2);
     return await walkCarefully(bot, new pf.goals.GoalCompositeAny(
         cells.map(cell => new pf.goals.GoalLookAtBlock(cell, bot.world, { reach: REACH }))));
-}
-
-// Not goToPosition, which digs or builds a way when there is none: doors and ladders are the pathfinder's, everything
-// else stays as it is.
-async function walkCarefully(bot, goal) {
-    const movements = new pf.Movements(bot);
-    movements.canDig = false;
-    movements.allow1by1towers = false;
-    movements.scafoldingBlocks = [];
-    movements.neverTrample = true;
-    const before = bot.pathfinder.movements;
-    let last = bot.entity.position.clone();
-    let since = Date.now();
-    const watch = setInterval(() => {
-        if (bot.entity.position.distanceTo(last) > 1) {
-            last = bot.entity.position.clone();
-            since = Date.now();
-        }
-        if (bot.interrupt_code || Date.now() - since > STALL_MS) bot.pathfinder.setGoal(null);
-    }, 200);
-    try {
-        bot.pathfinder.setMovements(movements);
-        let closest = Infinity;
-        while (!bot.interrupt_code) {
-            try {
-                await bot.pathfinder.goto(goal);
-                return true;
-            } catch (err) {
-                bot.pathfinder.setGoal(null);
-                // a long way is searched a piece at a time: go on while each piece gets nearer
-                const left = goal.heuristic(bot.entity.position.floored());
-                if (err.name !== 'Timeout' || left >= closest - 2) return false;
-                closest = left;
-            }
-        }
-        return false;
-    } finally {
-        clearInterval(watch);
-        bot.pathfinder.setMovements(before);
-    }
 }
 
 // goes to a container and opens it: { window } or { error }, with code 'gone' or 'reshaped' if the chest on record

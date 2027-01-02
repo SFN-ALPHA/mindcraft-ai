@@ -17,7 +17,8 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!identifyBuild', '!repairPlan', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk'], { guest: true }),
+        '!compareTemplate', '!identifyBuild', '!repairPlan', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk',
+        '!patrolPlan', '!patrolStatus'], { guest: true }),
     // what the chest registry already holds
     ...group(['!storageOverview', '!storageSection', '!whereIs', '!chestInfo', '!stockReport', '!materialsPlan'], { guest: true }),
     // moving and looking: over when the request is over
@@ -42,6 +43,8 @@ export const POLICY = Object.freeze({
     ...group(['!newAction'], { guest: false, cannot: 'have me write and run new code' }),
     // they can wreck a build: dig into it, fill over it, set it alight
     ...group(['!placeHere', '!placeExact', '!repairBuild', '!fillBlocks', '!digDown', '!useOn'], { guest: false, cannot: 'have me build, dig or use tools on the world' }),
+    // it takes the bot away for as long as the round lasts
+    ...group(['!patrol'], { guest: false, cannot: 'send me on patrol' }),
     // players, pets and livestock can be killed
     ...group(['!attack'], { guest: false, cannot: 'have me attack anything' }),
     // what is stored or carried is the owner's

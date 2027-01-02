@@ -9,7 +9,8 @@ import { thinkingCommands } from './thinking.js';
 import { studyCommands } from './study.js';
 import { buildCommands } from './build.js';
 import { supplyCommands } from './supply.js';
+import { patrolCommands } from './patrol.js';
 
 export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands, ...accessCommands,
     ...thinkingCommands, ...studyCommands, ...buildCommands, ...storageCommands,
-    ...supplyCommands];
+    ...supplyCommands, ...patrolCommands];

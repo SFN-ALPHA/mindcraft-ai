@@ -33,7 +33,7 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
         '!takeFromChest', '!clearFurnace', '!tradeWithVillager', '!scanStorage', '!suggestLabels', '!countChest',
         '!auditStorage', '!planStore', '!planFetch', '!planTidy', '!planMove', '!storeIn', '!takeFrom', '!runStoragePlan',
         '!storeItems', '!fetchItems', '!labelChest', '!forgetChest', '!setStockTarget',
-        '!keepList', '!setKeepList'];
+        '!keepList', '!setKeepList', '!patrol'];
     for (const command of closed)
         assert.match(guest(command), /^Refused: Alex is a guest and guests cannot .+\. Only Steve can\.$/, command);
     // and nothing else is closed to them
