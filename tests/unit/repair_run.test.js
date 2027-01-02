@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Vec3 } from 'vec3';
 import { MAX_ANSWER, runRepair } from '../../src/fork/build/repair_run.js';
 import { parseEntry } from '../../src/fork/templates/template.js';
 import { repairPlan } from '../../src/fork/templates/repair.js';
@@ -17,6 +18,7 @@ function setup(scene, items = PLENTY, { refuse = () => null } = {}) {
     const bot = {
         game: { gameMode: 'survival' },
         interrupt_code: false,
+        entity: { position: new Vec3(0, 64, 0) },
         inventory: { items: () => Object.entries(stock).filter(([, count]) => count > 0).map(([name, count]) => ({ name, count })) },
     };
     const place = (_, cell, entry, { replace }) => {
@@ -173,4 +175,66 @@ test('a hole left under a block that was set is not called a finished repair', a
     const { text, set, total } = await run();
     assert.deepEqual([set, total], [1, 2]);
     assert.match(text, /Failed: 1 cell .*\nThe new plan lists nothing more, though not all of these were set\.$/);
+});
+
+// the roof is out of reach from the ground: only a bot up a pillar places it
+function high(scene, options) {
+    const up = { standing: false };
+    const raised = [], lowered = [];
+    const run = setup(scene, PLENTY, { refuse: (cell) => cell.y >= at.y + 2 && !up.standing ? 'I can not get to a spot within reach of it' : null });
+    const raise = (_, point, cells, asked) => {
+        raised.push({ point, cells, asked });
+        up.standing = true;
+        const blocks = [{ x: 0, y: at.y + 1, z: 0 }, { x: 0, y: at.y + 2, z: 0 }];
+        return { ok: true, blocks, block: 'dirt', base: blocks[0], ...options?.raised };
+    };
+    const lower = (_, asked) => {
+        lowered.push(asked);
+        up.standing = false;
+        return { standing: options?.standing ?? [] };
+    };
+    return { ...run, raised, lowered, run: (more) => run.run({ raise, lower, name: 'home', ...more }) };
+}
+
+test('cells out of reach get a second pass from a pillar, which comes down again', async () => {
+    const { run, raised, lowered, calls } = high(blown());
+    const result = await run();
+    assert.equal(result.set, result.total, result.text);
+    assert.equal(raised.length, 1, 'one pillar serves them all');
+    assert.equal(lowered.length, 1);
+    assert.deepEqual(lowered[0].only, [{ x: 0, y: at.y + 1, z: 0 }, { x: 0, y: at.y + 2, z: 0 }]);
+    assert.ok(raised[0].cells.length > 0 && raised[0].asked.spare);
+    assert.match(result.text, /\nStood on 2 dirt at \(0, 64, 0\) for \d+ cells, and took it down\.\nNothing needs repair\.$/);
+    assert.ok(calls.some(c => c.y >= at.y + 2));
+});
+
+test('what is left standing is listed', async () => {
+    const { run } = high(blown(), { standing: [{ x: 0, y: at.y + 2, z: 0 }] });
+    const result = await run();
+    assert.match(result.text, /Scaffold left standing: 1 block at \(0, 65, 0\)\. removeScaffold takes it down\./);
+    assert.doesNotMatch(result.text, /took it down/);
+});
+
+test('scaffold false builds nothing, and a refused pillar is said', async () => {
+    const without = high(blown());
+    const result = await without.run({ scaffold: false });
+    assert.equal(without.raised.length, 0);
+    assert.match(result.text, /Out of reach: \d+ cells/);
+
+    const poor = high(blown(), { raised: { ok: false, blocks: [], sentence: 'Carry about 3 dirt to stand on.' } });
+    const said = await poor.run();
+    assert.match(said.text, /Out of reach: /);
+    assert.match(said.text, /Carry about 3 dirt to stand on\./);
+    assert.equal(poor.lowered.length, 0);
+});
+
+test('the pillar comes down also when placing throws', async () => {
+    const scene = high(blown());
+    await assert.rejects(scene.run({
+        place: (_, cell, entry, { stay }) => {
+            if (stay) throw new Error('boom');
+            return { ok: false, reason: 'I can not get to a spot within reach of it' };
+        },
+    }), /boom/);
+    assert.equal(scene.lowered.length, 1);
 });

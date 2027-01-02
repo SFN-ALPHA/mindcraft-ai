@@ -9,11 +9,11 @@ import { keptByZone } from '../base/guard.js';
 import { describe, isReplaceable, isWanted, placementFor } from './placement.js';
 
 const MAX_TRIES = 3;
-const REACH = 4.5;
+export const REACH = 4.5;
 const WALK_TIMEOUT = 20000;
 const HALF_WIDTH = 0.3;
 const HEIGHT = 1.8;
-const EYE = 1.62;
+export const EYE = 1.62;
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const at = (position) => `(${position.x}, ${position.y}, ${position.z})`;
@@ -45,7 +45,7 @@ const reader = (bot, position) => (dx, dy, dz) => {
 const countOf = (bot, item) => bot.inventory.items().filter(i => i.name === item).reduce((sum, i) => sum + i.count, 0);
 
 // whether the bot, standing at feet, would be inside the cell
-const overlaps = (feet, cell) =>
+export const overlaps = (feet, cell) =>
     feet.x + HALF_WIDTH > cell.x && feet.x - HALF_WIDTH < cell.x + 1
     && feet.z + HALF_WIDTH > cell.z && feet.z - HALF_WIDTH < cell.z + 1
     && feet.y + HEIGHT > cell.y && feet.y < cell.y + 1;
@@ -54,7 +54,7 @@ const canPlaceFrom = (feet, point, cells) =>
     feet.offset(0, EYE, 0).distanceTo(point) <= REACH && !cells.some(cell => overlaps(feet, cell));
 
 /** Spots to stand on within reach of point and outside the cells, best first. */
-function standSpots(bot, point, cells) {
+export function standSpots(bot, point, cells) {
     const free = (p) => {
         const block = bot.blockAt(p);
         return block?.boundingBox === 'empty' && block.name !== 'lava' && block.name !== 'water';
@@ -78,7 +78,7 @@ function standSpots(bot, point, cells) {
 }
 
 // a walk that digs and builds nothing: getting to the spot must not change what is being built
-async function walk(bot, goal) {
+export async function walk(bot, goal) {
     const movements = new pf.Movements(bot);
     movements.canDig = false;
     movements.allow1by1towers = false;
@@ -99,8 +99,10 @@ async function walk(bot, goal) {
     }
 }
 
-async function getWithinReach(bot, point, cells) {
+// stay: from where the bot stands or not at all, since a walk would take it off a scaffold
+export async function getWithinReach(bot, point, cells, { stay = false } = {}) {
     if (canPlaceFrom(bot.entity.position, point, cells)) return true;
+    if (stay) return false;
     for (const spot of standSpots(bot, point, cells).slice(0, 3)) {
         if (bot.interrupt_code) break;
         await walk(bot, new pf.goals.GoalBlock(spot.x, spot.y, spot.z));
@@ -136,9 +138,9 @@ async function clickOnce(bot, cell, way, item) {
  * Digs a block, and in survival waits for what it drops.
  * @returns {Promise<string|null>} why it was left or lost, or null.
  */
-async function takeBack(bot, cell, item, wanted_count) {
+async function takeBack(bot, cell, item, wanted_count, stay) {
     const block = bot.blockAt(cell);
-    if (!await getWithinReach(bot, cell.offset(0.5, 0.5, 0.5), [])) return 'I could not get close enough to dig it';
+    if (!await getWithinReach(bot, cell.offset(0.5, 0.5, 0.5), [], { stay })) return 'I could not get close enough to dig it';
     const survival = bot.game.gameMode !== 'creative';
     if (survival) {
         await bot.tool?.equipForBlock(block);
@@ -150,7 +152,7 @@ async function takeBack(bot, cell, item, wanted_count) {
     const back = () => countOf(bot, item) >= wanted_count;
     if (await until(back, 1500)) return null;
     const drop = Object.values(bot.entities).find(e => e.name === 'item' && e.position.distanceTo(cell) < 4);
-    if (drop) await walk(bot, new pf.goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0));
+    if (drop && !stay) await walk(bot, new pf.goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0));
     return await until(back, 2000) ? null : `I did not get the ${item} back`;
 }
 
@@ -174,7 +176,7 @@ async function setByCommand(bot, cell, plan) {
     await until(() => isWanted(plan.wanted, stateAt(bot, cell)), 2000);
 }
 
-async function place(bot, position, entry, { replace }, report) {
+async function place(bot, position, entry, { replace, stay }, report) {
     const parsed = parseEntry(entry);
     if (!bot.blockAt(position)) {
         await walk(bot, new pf.goals.GoalNear(position.x, position.y, position.z, 3));
@@ -225,7 +227,7 @@ async function place(bot, position, entry, { replace }, report) {
     if (replace && !joins) {
         for (const taken of cells) {
             if (isReplaceable(bot.blockAt(taken).name)) continue;
-            const left = await takeBack(bot, taken, null, 0);
+            const left = await takeBack(bot, taken, null, 0, stay);
             // the other half of a door goes with its first
             if (left && !isReplaceable(bot.blockAt(taken).name)) return report(false, `it is in the way: ${left}`);
         }
@@ -240,7 +242,7 @@ async function place(bot, position, entry, { replace }, report) {
         if (!plan.ok) return report(false, plan.reason, null, tries);
         const way = plan.ways[tries % plan.ways.length];
         const point = cell.plus(vec(way.ref)).plus(vec(way.cursor));
-        if (!await getWithinReach(bot, point, cells)) return report(false, 'I can not get to a spot within reach of it', null, tries);
+        if (!await getWithinReach(bot, point, cells, { stay })) return report(false, 'I can not get to a spot within reach of it', null, tries);
 
         const before = countOf(bot, item);
         const was = bot.blockAt(cell).stateId;
@@ -263,7 +265,7 @@ async function place(bot, position, entry, { replace }, report) {
             continue;
         }
         last = `it came out as ${describe(found.name, found.properties)}`;
-        const left = await takeBack(bot, cell, item, before).catch(err => err.message.replace(/\.$/, ''));
+        const left = await takeBack(bot, cell, item, before, stay).catch(err => err.message.replace(/\.$/, ''));
         if (!left) continue;
         const gone = isReplaceable(bot.blockAt(cell).name);
         // a campfire or an ender chest drops something else: with another one in hand there is still a next try
@@ -283,10 +285,11 @@ async function place(bot, position, entry, { replace }, report) {
  * @param {string} entry - the block with its state, like 'oak_stairs[facing=east,half=bottom]'.
  * @param {object} [options]
  * @param {boolean} [options.replace] - dig out another block that stands there.
+ * @param {boolean} [options.stay] - place from where the bot stands, without walking.
  * @returns {Promise<{ok: boolean, placed: string|null, tries: number, reason: string|null, sentence: string}>}
  * placed is the block as it stands in the cell afterwards, when the call put it there or found it wanted.
  */
-export async function placeExact(bot, position, entry, { replace = false } = {}) {
+export async function placeExact(bot, position, entry, { replace = false, stay = false } = {}) {
     const cell = new Vec3(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
     const report = (ok, reason, found = null, tries = 0) => {
         const placed = found ? describe(found.name, found.properties) : null;
@@ -295,7 +298,7 @@ export async function placeExact(bot, position, entry, { replace = false } = {})
         return { ok, placed, tries, reason, sentence };
     };
     try {
-        return await place(bot, cell, entry, { replace }, report);
+        return await place(bot, cell, entry, { replace, stay }, report);
     } catch (err) {
         // the guard's refusal arrives here, as does anything mineflayer throws
         if (!err.message.startsWith('Refused:')) console.warn(`Could not place ${entry}:`, err);

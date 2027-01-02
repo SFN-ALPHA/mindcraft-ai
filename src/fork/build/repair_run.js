@@ -1,10 +1,14 @@
 // Carries a repair plan out: the ground cells, then the blocks, each placed by placeExact, with what the bot carries.
 // The plan is made from the world at every call and nothing is kept, so a second call goes on where the world stands.
 // A cell that can not be done is passed over and said, and nothing else stops the run but an interrupt or the limit.
+// The cells that no ground is within reach of get a second pass from temporary pillars (scaffold.js).
+
+import { Vec3 } from 'vec3';
 
 import { GRASSY, repairPlan } from '../templates/repair.js';
 import { materialsFor, parseEntry } from '../templates/template.js';
 import { placeExact } from './place.js';
+import { raiseTo, takeDown } from './scaffold.js';
 import { describe, isReplaceable } from './placement.js';
 
 export const LIMIT = 40; // cells tried in a call, which keeps one to a few minutes
@@ -84,8 +88,8 @@ const point = (p) => `(${p.x}, ${p.y}, ${p.z})`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // what is left, a line for each reason, and what has to happen before more can be done
-function report({ name, plan, fresh, total, set, left, untried, stopped, replace, bot, itemExists, unlimited }) {
-    const lines = [`${stopped ? 'Stopped. ' : ''}Repairing ${name}: set ${set} of ${plural(total, 'cell')}.`];
+function report({ name, plan, fresh, total, set, left, untried, stopped, replace, bot, itemExists, unlimited, scaffolds }) {
+    const lines = [`${stopped ? 'Stopped. ' : ''}Repairing ${name}: set ${set} of ${plural(total, 'cell')}.`, ...scaffolds];
     for (const [group, title] of GROUPS) {
         const cells = left.filter(one => one.group === group);
         if (cells.length === 0) continue;
@@ -126,14 +130,45 @@ function report({ name, plan, fresh, total, set, left, untried, stopped, replace
     return text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER - 3)}...` : text;
 }
 
+const middle = (cell) => new Vec3(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+
+// every position a cell fills, the second half of a door or bed too
+function filledBy(cell) {
+    const { properties } = parseEntry(cell.entry);
+    const first = new Vec3(cell.x, cell.y, cell.z);
+    if (properties.half === 'lower') return [first, first.offset(0, 1, 0)];
+    if (properties.part !== 'foot') return [first];
+    const [dx, dz] = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[properties.facing ?? 'north'];
+    return [first, first.offset(dx, 0, dz)];
+}
+
+// the lines that say what was stood on, and what of it is left
+function scaffoldLines(stood, standing, refusal) {
+    const lines = [];
+    if (stood.length > 0) {
+        const pillars = stood.map(one => `${one.count} ${one.block} at ${point(one.base)} for ${plural(one.cells, 'cell')}`);
+        const taken = standing.length > 0 ? '' : `, and took ${stood.length === 1 ? 'it' : 'them'} down`;
+        lines.push(`Stood on ${pillars.join(' and ')}${taken}.`);
+    }
+    if (standing.length > 0) {
+        const shown = standing.slice(0, EXAMPLES).map(point).join(', ');
+        lines.push(`Scaffold left standing: ${plural(standing.length, 'block')} at ${shown}${standing.length > EXAMPLES ? ' and more' : ''}. removeScaffold takes it down.`);
+    }
+    if (refusal) lines.push(refusal.slice(0, 200));
+    return lines;
+}
+
 /**
  * Sets the cells of the repair of a template placed as { turns, origin }, as many as the limit allows and the bot
  * carries items for. Returns { ok, set, total, text }; text is what to tell the model.
  * @param {object} options - readBlock and itemExists as repairPlan takes them; replace also changes the blocks that
- * differ; around levels the ground that far out; place stands in for placeExact; log hears how far it is.
+ * differ; around levels the ground that far out; scaffold false builds no pillar for cells out of reach; name says
+ * whose scaffold record is used; place, raise and lower stand in for placeExact, raiseTo and takeDown; log hears how
+ * far it is.
  */
 export async function runRepair(bot, template, placement,
-    { readBlock, itemExists, replace = false, limit = LIMIT, around, place = placeExact, log = () => {} }) {
+    { readBlock, itemExists, replace = false, limit = LIMIT, around, scaffold = true, name = bot.username,
+        place = placeExact, raise = raiseTo, lower = takeDown, log = () => {} }) {
     const planned = () => repairPlan(template, placement, readBlock, { itemExists, around });
     const plan = planned();
     if (!plan.ok) return { ok: false, set: 0, total: 0, text: plan.error };
@@ -145,15 +180,15 @@ export async function runRepair(bot, template, placement,
     const retried = new Set();
     const left = [];
     let set = 0, tried = 0, next = 0, stopped = false;
+    const lacks = (cell) => !unlimited && Object.entries(itemsFor(cell.entry, itemExists))
+        .some(([item, count]) => countOf(bot, item) < count);
     for (; next < cells.length && tried < limit; next++) {
         if (bot.interrupt_code) {
             stopped = true;
             break;
         }
         const cell = cells[next];
-        const lacks = !unlimited && Object.entries(itemsFor(cell.entry, itemExists))
-            .some(([item, count]) => countOf(bot, item) < count);
-        if (lacks) {
+        if (lacks(cell)) {
             left.push({ cell, group: 'lacking', reason: 'no item' });
             continue;
         }
@@ -177,7 +212,77 @@ export async function runRepair(bot, template, placement,
         if (tried % PROGRESS === 0) log(`Repairing: ${set} of ${total} cells set so far.`);
     }
 
+    const stood = [], standing = [];
+    let refusal = null;
+
+    // The cells out of reach, and those that may only have waited for them, once more from pillars: the lowest and
+    // nearest first, and each pillar for all it reaches before it comes down
+    async function fromPillars() {
+        const pool = () => left.filter(one => one.group === 'reach' || one.group === 'support')
+            .sort((a, b) => a.cell.y - b.cell.y
+                || middle(a.cell).distanceTo(bot.entity.position) - middle(b.cell).distanceTo(bot.entity.position));
+        const succeed = (one) => {
+            left.splice(left.indexOf(one), 1);
+            set++;
+        };
+        // from where the bot stands, as long as one more cell gets set
+        const reachAll = async () => {
+            let count = 0, again = true;
+            while (again) {
+                again = false;
+                for (const one of pool()) {
+                    if (bot.interrupt_code) return count;
+                    if (lacks(one.cell)) continue;
+                    const result = await place(bot, one.cell, one.cell.entry, { replace: one.cell.dig, stay: true });
+                    if (result.ok) {
+                        succeed(one);
+                        count++;
+                        again = true;
+                    } else if (!bot.interrupt_code && !retried.has(one.cell) && IGNORED_CLICK.test(result.reason)) {
+                        retried.add(one.cell);
+                        again = true;
+                    } else if (!bot.interrupt_code) {
+                        Object.assign(one, { group: groupOf(result.reason), reason: result.reason });
+                    }
+                }
+            }
+            return count;
+        };
+
+        const tried_from = new Set();
+        while (!bot.interrupt_code) {
+            const target = pool().find(one => one.group === 'reach' && !tried_from.has(one) && !lacks(one.cell));
+            if (!target) break;
+            tried_from.add(target);
+            const wanted = [...left.map(one => one.cell), ...cells.slice(next)];
+            // what the cells still need is not stood on
+            const spare = {};
+            for (const cell of wanted) {
+                for (const [item, count] of Object.entries(itemsFor(cell.entry, itemExists)))
+                    spare[item] = (spare[item] ?? 0) + count;
+            }
+            let up = null;
+            try {
+                up = await raise(bot, middle(target.cell), wanted.flatMap(filledBy),
+                    { name, spare, serve: pool().filter(one => one !== target).map(one => middle(one.cell)) });
+                if (!up.ok) {
+                    refusal ??= up.sentence;
+                    continue;
+                }
+                const count = await reachAll();
+                if (up.blocks.length > 0) stood.push({ block: up.block, count: up.blocks.length, base: up.base, cells: count });
+            } finally {
+                // also after a failure part of the way up, and after a throw
+                const built = up?.blocks ?? [];
+                if (built.length > 0) standing.push(...(await lower(bot, { name, only: built })).standing);
+            }
+        }
+        if (bot.interrupt_code) stopped = true;
+    }
+    if (scaffold && !stopped && left.some(one => one.group === 'reach')) await fromPillars();
+
     const text = report({
+        scaffolds: scaffoldLines(stood, standing, refusal),
         name: template.name, plan, fresh: planned(), total, set, left, untried: cells.slice(next),
         stopped, replace, bot, itemExists, unlimited,
     });

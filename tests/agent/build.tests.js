@@ -7,6 +7,7 @@ import path from 'node:path';
 import { getCommand, parseLegacyCommand } from '../../src/agent/commands/index.js';
 import { templateDir } from '../../src/fork/templates/library.js';
 import { placeExact } from '../../src/fork/build/place.js';
+import { readRecord, scaffoldFile } from '../../src/fork/build/scaffold.js';
 import { installGuard } from '../../src/fork/base/guard.js';
 import { parseEntry } from '../../src/fork/templates/template.js';
 import { sleep, waitFor } from './site.js';
@@ -131,7 +132,92 @@ async function damagedHouse(world, run) {
     await expectBlock(8, 0, 12, 'air');
 }
 
+// runs a command as the model would give it, with the part of the action manager it uses
+function commandRunner(bot) {
+    const actions = { runAction: async (label, action) => {
+        bot.output = '';
+        await action();
+        return { message: bot.output, interrupted: false, timedout: false };
+    } };
+    const agent = { name: bot.username, bot, actions };
+    return (text) => {
+        const parsed = parseLegacyCommand(text);
+        assert.ok(!parsed.error, parsed.error);
+        return getCommand(parsed.commandName).perform(agent, ...parsed.args);
+    };
+}
+
+// blocks of one kind anywhere on the site
+function standingOf(world, name) {
+    const found = [];
+    for (let x = -1; x <= 15; x++)
+        for (let y = 0; y <= 7; y++)
+            for (let z = -1; z <= 15; z++)
+                if (world.block(x, y, z)?.name === name) found.push(`${x} ${y} ${z}`);
+    return found;
+}
+
+const TOWER = 'gametest_tower';
+
 export const tests = [
+    {
+        name: 'scaffold: a cell six above flat ground is placed by placeExact after scaffoldTo, and removeScaffold leaves nothing',
+        run: async (world) => {
+            const { bot, at } = world;
+            const run = commandRunner(bot);
+            rmSync(scaffoldFile(bot.username), { force: true });
+            await world.fill(9, 0, 8, 9, 6, 8, 'stone');
+            await world.expectBlock(9, 6, 8, 'stone');
+            await ready(world, { dirt: 16, cobblestone: 1 }, [3, 0, 8]);
+            const { x, y, z } = at(8, 6, 8);
+
+            const without = await placeExact(bot, at(8, 6, 8), 'cobblestone');
+            assert.equal(without.ok, false, without.sentence);
+            const up = await run(`!scaffoldTo(${x}, ${y}, ${z})`);
+            console.log(up);
+            assert.match(up, /on \d+ dirt placed from /);
+            assert.ok(standingOf(world, 'dirt').length > 0);
+            assert.match(await run(`!placeExact("cobblestone", ${x}, ${y}, ${z})`), /^Placed cobblestone at /);
+            const down = await run('!removeScaffold()');
+            console.log(down);
+            assert.match(down, /^Took down \d+ scaffold blocks?\.\n?$/);
+            assert.deepEqual(standingOf(world, 'dirt'), []);
+            assert.deepEqual(readRecord(bot.username), []);
+            assert.equal(world.block(8, 6, 8).name, 'cobblestone');
+            assert.equal(world.count('dirt'), 16);
+        }
+    },
+    {
+        name: 'scaffold: repairBuild sets the high cells of a tall room from pillars and takes them down',
+        run: async (world) => {
+            const { bot, at } = world;
+            const run = commandRunner(bot);
+            const remove = () => rmSync(path.join(templateDir(bot.username), `${TOWER}.json`), { force: true });
+            remove();
+            rmSync(scaffoldFile(bot.username), { force: true });
+            try {
+                // a room of 5 by 5 with walls seven high and a roof of slabs
+                await world.fill(4, 0, 4, 10, 6, 10, 'oak_planks');
+                await world.fill(5, 0, 5, 9, 6, 9, 'air');
+                await world.fill(4, 7, 4, 10, 7, 10, 'stone_slab');
+                await world.expectBlock(10, 7, 10, 'stone_slab');
+                const low = at(4, 0, 4), high = at(10, 7, 10);
+                assert.match(run(`!captureTemplate("${TOWER}", ${low.x}, ${low.y}, ${low.z}, ${high.x}, ${high.y}, ${high.z})`), /^Saved template/);
+                const holes = [[4, 6, 6], [4, 6, 7], [4, 7, 5], [6, 7, 4]];
+                for (const hole of holes) await set(world, hole, 'air');
+                await ready(world, { oak_planks: 2, stone_slab: 2, dirt: 32 }, [1, 0, 6]);
+
+                const done = await run(`!repairBuild("${TOWER}", 0, ${low.x}, ${low.y}, ${low.z})`);
+                console.log(done);
+                assert.match(done, /set 4 of 4 cells\.\nStood on .*dirt at .*, and took (it|them) down\.\nNothing needs repair\./);
+                for (const hole of holes) assert.notEqual(world.block(...hole).name, 'air', `${hole}`);
+                assert.deepEqual(standingOf(world, 'dirt'), []);
+                assert.deepEqual(readRecord(bot.username), []);
+            } finally {
+                remove();
+            }
+        }
+    },
     {
         name: 'repair: a damaged house is identified from a wall block, planned, and repaired as far as the materials go',
         run: async (world) => {

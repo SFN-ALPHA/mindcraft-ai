@@ -29,7 +29,7 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate',
         '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel', '!rememberPlace',
         '!forgetPlace', '!protectArea', '!allowArea', '!markZone', '!unmarkZone', '!setSource', '!removeSource', '!addRule', '!removeRule', '!allowUser',
-        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
+        '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!scaffoldTo', '!removeScaffold', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
         '!takeFromChest', '!clearFurnace', '!tradeWithVillager', '!scanStorage', '!suggestLabels', '!countChest',
         '!auditStorage', '!planStore', '!planFetch', '!planTidy', '!planMove', '!storeIn', '!takeFrom', '!runStoragePlan',
         '!storeItems', '!fetchItems', '!labelChest', '!forgetChest', '!setStockTarget',

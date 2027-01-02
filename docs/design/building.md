@@ -39,7 +39,7 @@ The first try is not always right. Now and then the server judges a click by the
 
 ## What is refused
 
-- Nothing to click: the answer names what would have to stand first. No scaffolding is put up.
+- Nothing to click: the answer names what would have to stand first. No support is put up for a block to hang on.
 - Another block in the cell, unless `replace` is asked for.
 - A hinge the neighbours decide the other way.
 - A block that would fall or can not stay: sand and anvils without a block below, carpets, plates, snow.
@@ -89,7 +89,7 @@ bot:    repairBuild vanilla_plains_small_house_1 2 101 64 -214
 
 ## Carrying a plan out
 
-`!repairBuild(name, turns, x, y, z, limit, replace, around)` is an action; the work is in `build/repair_run.js`. It makes the plan anew from the world and keeps nothing, so a call after an interrupt, a restart or a fetching trip goes on where the world stands. Guests may not run it.
+`!repairBuild(name, turns, x, y, z, limit, replace, around, scaffold)` is an action; the work is in `build/repair_run.js`. It makes the plan anew from the world and keeps nothing, so a call after an interrupt, a restart or a fetching trip goes on where the world stands. Guests may not run it.
 
 1. The ground cells, then, with `replace`, the blocks that differ, then the missing blocks, each in plan order and each by `placeExact`. Grass and path are placed as dirt; a door or bed is one cell.
 2. It uses what the bot carries. A cell whose item is missing is passed over, and the rest goes on.
@@ -114,6 +114,29 @@ How a hollow is told from a slope is in [structures.md](structures.md).
 
 What it does not do:
 
-- **Scaffolding.** What can not be reached from ground the bot can walk to stays, and so does a block with nothing to click.
+- **Supports.** A block with nothing to click stays. What can not be reached even from a pillar stays too ([Scaffolding](#scaffolding)).
 - **Signs and the other blocks `placeExact` refuses** ("Not covered" above).
 - **Plants in a hole.** The ground fill digs nothing, so a flower that grew in a crater has to go first.
+
+## Scaffolding
+
+For a cell that no ground the bot can walk to is within reach of, it pillars up on cheap blocks, places from there and takes them down again. The code is `build/scaffold.js`.
+
+| Command | What it does |
+| --- | --- |
+| `!scaffoldTo(x, y, z)` | raises a pillar until the cell is within reach, and says where it stands and how many blocks it used |
+| `!removeScaffold()` | takes down every block on record, top first, and says what is left and why |
+| `!repairBuild` | after its normal pass, gives the cells out of reach a second one from pillars, each serving all it reaches before it comes down; `scaffold` false turns this off |
+
+- **The column** stands on a whole block up to 4 to the side of the cell, is at most 12 high and no higher than needed, stays out of the cells still to be set and does not touch them, so that nothing gets hung on it. The walk to it digs and builds nothing.
+- **The blocks** are the first of dirt, cobblestone, cobbled deepslate and netherrack that is carried in number enough and not needed by the repair. The game's own scaffolding is not used: it is climbed, not jumped on, and falls when what bears it goes.
+- **The record** is `bots/<bot name>/scaffold.json`, written before each block is placed (temporary file, then rename), with the dimension. After a crash or restart `!removeScaffold` works from it. A cell that holds something else by then is struck off and not dug; grass grown over a dirt block still counts as the dirt.
+- **An interrupt** leaves the pillar standing and on record, since digging is cancelled while an action is being stopped; the answer says so.
+- **The guard** applies as to any placing and digging: a refusal comes back as a sentence.
+
+Measured on a vanilla two-storey village house (`plains_medium_house_1`), 24 roof and wall-top cells removed one at a time: 7 placed from the ground, 22 with the pillar. The other 17 were 5 to 7 up with no standing spot the bot could walk to; a one-storey house had none such (24 of 24).
+
+Limits:
+
+- Cells near the middle of a wide roof, more than about 3.5 from any ground a pillar can stand on. The bot does not walk onto the roof from its pillar, and does not open doors to pillar up inside.
+- A pillar the bot has left (a fall, a restart elsewhere) and that is more than about 5 high is out of reach from below; its top stays on record and is reported.

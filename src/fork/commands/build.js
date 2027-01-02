@@ -1,10 +1,12 @@
 // Commands for building by hand and for repair. Telling which template a build is and what its repair takes only reads
 // the world, so those two are queries. Placing and repairing are actions: the bot may have to walk to within reach.
 
+import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import { placeExact } from '../build/place.js';
 import { isReplaceable } from '../build/placement.js';
 import { carried, comesWith, exact, LIMIT, runRepair } from '../build/repair_run.js';
+import { raiseTo, takeDown } from '../build/scaffold.js';
 import { growBox } from '../templates/analyse.js';
 import { identify } from '../templates/fit.js';
 import { listTemplates, loadTemplate } from '../templates/library.js';
@@ -179,8 +181,9 @@ export const buildCommands = [
             'limit': { type: 'int', description: 'the most cells to try in this call', optional: true, default: LIMIT },
             'replace': { type: 'boolean', description: "true to also change blocks that differ from the template, only on the owner's word", optional: true, default: false },
             'around': around,
+            'scaffold': { type: 'boolean', description: 'false to build no temporary pillar for what is out of reach', optional: true, default: true },
         },
-        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false, around = AROUND) {
+        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false, around = AROUND, scaffold = true) {
             try {
                 if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
                 if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
@@ -194,6 +197,7 @@ export const buildCommands = [
                     bot.modes?.pause('unstuck');
                     const result = await runRepair(bot, template, { turns, origin: { x, y, z } }, {
                         readBlock: blockReader(bot), itemExists: itemCheck(bot), replace: replace === true, limit, around,
+                        scaffold: scaffold !== false, name: agent.name,
                         log: (line) => skills.log(bot, line),
                     });
                     answer = result.text;
@@ -225,6 +229,40 @@ export const buildCommands = [
                 skills.log(agent.bot, result.sentence);
             }, { timeout: -1 });
             if (done.interrupted && !done.timedout) return;
+            return done.message;
+        }
+    },
+    {
+        name: '!scaffoldTo',
+        description: 'Stand within reach of a cell that is too high: pillar up beside it on temporary blocks you carry, like dirt. Afterwards use placeExact, and removeScaffold when done.',
+        params: { 'x': coordinate('x'), 'y': coordinate('y'), 'z': coordinate('z') },
+        perform: async function (agent, x, y, z) {
+            if (![x, y, z].every(Number.isFinite)) return 'The cell needs numbers x, y and z.';
+            const cell = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
+            const done = await agent.actions.runAction('action:scaffoldTo', async () => {
+                agent.bot.modes?.pause('unstuck');
+                const result = await raiseTo(agent.bot, cell.offset(0.5, 0.5, 0.5), [cell], { name: agent.name });
+                skills.log(agent.bot, result.sentence);
+            }, { timeout: -1 });
+            if (done.interrupted && !done.timedout) return;
+            return done.message;
+        }
+    },
+    {
+        name: '!removeScaffold',
+        description: 'Take down every temporary block you put up to stand on, also from before a restart, and say what is left.',
+        perform: async function (agent) {
+            let answer;
+            const done = await agent.actions.runAction('action:removeScaffold', async () => {
+                agent.bot.modes?.pause('unstuck');
+                answer = (await takeDown(agent.bot, { name: agent.name })).sentence;
+                skills.log(agent.bot, answer);
+            }, { timeout: -1 });
+            if (done.interrupted && !done.timedout) {
+                // what still stands has to be known later
+                if (answer) await agent.history?.add('system', answer);
+                return;
+            }
             return done.message;
         }
     },
