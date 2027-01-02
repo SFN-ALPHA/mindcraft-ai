@@ -170,16 +170,17 @@ See [design/access.md](design/access.md).
 
 ### Commands: `src/fork/commands/`
 
-`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!allowArea`, `!unmarkZone`, `!addRule`, `!removeRule`, `!setSource`, `!removeSource`, `!sources`, `!permissionsAt` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `build.js` defines `!placeExact`, `!identifyBuild`, `!findSite`, `!repairPlan` and `!repairBuild`. `study.js` defines `!pointedAt`, `!studyBuild`, `!studyBox`, `!studyAnswer`, `!studyInfo`, `!studySave` and `!studyCancel`. `thinking.js` defines `!think`, `!thoughts` and `!thought`. `storage.js` defines the chest room's commands, listed in [design/storage.md](design/storage.md#the-commands). `index.js` joins them into `forkCommands`. They are treated as queries, except those named in `SLOW_FORK_COMMANDS` (`src/fork/chat.js`), which move the bot and count as actions.
+`memory.js` defines `!remember`, `!recall`, `!forget` and `!pin`. `templates.js` defines `!captureTemplate`, `!listTemplates`, `!describeTemplate`, `!compareTemplate` and `!deleteTemplate`. `template_edit.js` defines the commands that design and change a template, and `!checkTemplate`. `base.js` defines `!rememberPlace`, `!goToPlace`, `!forgetPlace`, `!protectArea`, `!markZone`, `!allowArea`, `!unmarkZone`, `!addRule`, `!removeRule`, `!setSource`, `!removeSource`, `!sources`, `!permissionsAt` and `!baseInfo`. `access.js` defines `!allowUser`, `!revokeUser` and `!whoCanTalk`. `build.js` defines `!placeExact`, `!identifyBuild`, `!findSite`, `!repairPlan` and `!repairBuild`. `study.js` defines `!pointedAt`, `!studyBuild`, `!studyBox`, `!studyAnswer`, `!studyInfo`, `!studySave` and `!studyCancel`. `thinking.js` defines `!think`, `!thoughts` and `!thought`. `storage.js` defines the chest room's commands, listed in [design/storage.md](design/storage.md#the-commands). `index.js` joins them into `forkCommands`. They are treated as queries, except those named in `SLOW_FORK_COMMANDS` (`src/fork/chat.js`), which move the bot and count as actions.
 
 ### Structure templates: `src/fork/templates/`
 
-A template is a build recorded block by block, relative to its lowest corner. The bot can capture one, learn one with the owner, import the game's own, and work out what a damaged building needs. It cannot yet build or repair in the world. Apart from the files on disk, all of this is pure: the world is only read through a `readBlock` function.
+A template is a build recorded block by block, relative to its lowest corner. The bot can capture one, learn one with the owner, import the game's own, design or change one, and work out what a damaged building needs; `src/fork/build/` does the placing. Apart from the files on disk, all of this is pure: the world is only read through a `readBlock` function.
 
 - **Record and compare.** `template.js` captures, describes and compares a template. `library.js` saves them as JSON files and validates names before they reach a path.
 - **Learning a build with the owner.** A box in the world holds ground and trees besides the build, and only the owner knows what belongs. `analyse.js` sorts the blocks into built, surroundings and in doubt, using `natural.js` (which blocks occur by themselves) and `scene.js` (clumps, ground, enclosed space, trees). `doubts.js` turns the doubts into a few questions and applies the answers. `readback.js` says what will be saved and keeps the facts a copy will need. `study.js` holds the one study in memory between turns. The command refuses the model's save until the owner has spoken since the read back.
 - **The game's own structures.** `jar.js` finds the structure files in a server jar and `structure_nbt.js` turns one into a template. `tools/import-structures.js` is the tool. The files are Mojang's: nothing read from a jar, converted or not, is added to this repository.
-- **Repair.** `fit.js` says which template a damaged build is and how it is turned (`rotate.js` does the quarter turns). `repair.js` lists the ground to fill, the blocks to place in a buildable order, the materials, and what differs and is left alone. No command uses these yet.
+- **Repair.** `fit.js` says which template a damaged build is and how it is turned (`rotate.js` does the quarter turns). `repair.js` lists the ground to fill, the blocks to place in a buildable order, the materials, and what differs and is left alone.
+- **Designing and changing.** `edit.js` holds the edits (a box, a layer from rows of symbols, one block for another, the size, a turn) and the check for mistakes; each returns a new template with counts of what changed. The check asks `build/placement.js` what the builder cannot place, so there is one decision, not two tables. The commands are in `commands/template_edit.js`.
 
 See [design/structures.md](design/structures.md).
 
@@ -214,11 +215,12 @@ See [design/storage.md](design/storage.md).
 
 ### Supply: `src/fork/supply/`
 
-What it takes to end up with a list of items: the steps in order, what comes out of which chest, what to gather and where, and what is missing. It is logic with no command yet, and it only proposes.
+What it takes to end up with a list of items: the steps in order, what comes out of which chest, what to gather and where, and what is missing. The planner only proposes; `!materialsPlan` shows the plan and `!getMaterials` carries it out.
 
 - `materials.js` (`materialsPlan`, `progress`) makes the plan, and `order.js` puts its steps in the order they can be done.
 - `recipes.js` reads recipes and drops from the `minecraft-data` instance it is given, and holds what that lacks (furnace recipes, fuel values).
 - `plan_text.js` writes the plan as short numbered lines.
+- `run.js` is the job's loop: it does the first step of the plan, plans again from what is carried, and judges each step by the inventory. What does the steps is handed in, so the loop needs no game; the real actions are in `commands/supply.js`.
 
 See [design/supply.md](design/supply.md).
 
