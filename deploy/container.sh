@@ -55,9 +55,10 @@ activate() {
 }
 
 # Restarts the bot and watches it. systemd calls it running even when its agent process has given up, so the log
-# of this start is what counts. Ends with 1 when it failed, and 3 when it runs but never joined the game.
+# of this start is what counts. Ends with 1 when it failed, and 3 when it runs but never joined the game and is not
+# waiting for an owner either.
 restart() {
-    local since id log='' waited
+    local since id log='' ran waited
     since="$(date '+%Y-%m-%d %H:%M:%S')"
     sudo systemctl restart jarvis.service || failed "$since"
     id="$(systemctl show --property=InvocationID --value jarvis.service)"
@@ -67,10 +68,18 @@ restart() {
         systemctl is-active --quiet jarvis.service || failed "$since"
         [ "$(systemctl show --property=InvocationID --value jarvis.service)" = "$id" ] || failed "$since"
         log="$(sudo journalctl _SYSTEMD_INVOCATION_ID="$id" --output=cat)"
-        [[ "$log" != *'Agent process exited'* ]] || failed "$since"
+        # a bot that presence sent out because its owner left exits cleanly, which is no failure
+        ran="$log"
+        [[ "$log" != *'Presence: no owner for '* ]] || ran="${log//Agent process exited with code 0 and signal null/}"
+        [[ "$ran" != *'Agent process exited'* ]] || failed "$since"
     done
     if grep -Eq '^[A-Za-z0-9_]+ spawned\.$' <<<"$log"; then
         echo 'the bot is in the game'
+        return
+    fi
+    # the server answered and no owner is on it, so the bot is right to be out
+    if [[ "$log" == *'Presence: waiting for an owner to join.'* && "$log" != *'Presence: an owner joined'* ]]; then
+        echo 'the bot is running and waiting for an owner to join'
         return
     fi
     echo "deploy: the bot is running but NOT in the game: no agent spawned within ${watch}s. See journalctl -u jarvis" >&2
@@ -117,7 +126,7 @@ release() {
     rm -f -- "$dest/.rolled-back"
     touch "$dest/.deployed"
     activate "$short"
-    restart # ends the script unless the bot is in the game
+    restart # ends the script unless the bot is in the game, or rightly waiting
     prune "$previous"
 }
 

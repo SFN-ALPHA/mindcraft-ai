@@ -1,10 +1,12 @@
 import { createMindServer, registerAgent } from './mindserver.js';
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer } from './mcserver.js';
+import { watchPresence } from '../fork/presence/gate.js'; // fork: the bot is in the game only while an owner is
 
 let mindserver;
 let connected = false;
 let agent_processes = {};
+let presence = {}; // fork: by agent name, for the agents whose profile asks for it
 let mindserver_port = 8080;
 
 export async function init(host_public=false, port=8080) {
@@ -39,6 +41,7 @@ export async function createAgent(settings, options = {}) {
 
     if (options.start === false) {
         agent_processes[agent_name] = new AgentProcess(agent_name, mindserver_port);
+        presence[agent_name] = watchPresence(agent_processes[agent_name], settings, null); // fork: an owner who arrives starts it
         return { success: true, error: null };
     }
 
@@ -57,7 +60,9 @@ export async function createAgent(settings, options = {}) {
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port);
-        agentProcess.start(load_memory, init_message, options.note ?? null);
+        // fork: with presence on, the first start waits until an owner is on the server
+        presence[agent_name] = watchPresence(agentProcess, settings, [load_memory, init_message, options.note ?? null]);
+        if (!presence[agent_name]) agentProcess.start(load_memory, init_message, options.note ?? null);
         agent_processes[settings.profile.name] = agentProcess;
     } catch (error) {
         console.error(`Error creating agent ${agent_name}:`, error);
@@ -83,7 +88,10 @@ export function setRestartMessage(agentName, message) {
 }
 
 export function startAgent(agentName) {
-    if (agent_processes[agentName]) {
+    if (presence[agentName]) {
+        presence[agentName].startByHand(); // fork: it waits for a process that is still leaving
+    }
+    else if (agent_processes[agentName]) {
         agent_processes[agentName].forceRestart();
     }
     else {
@@ -91,13 +99,28 @@ export function startAgent(agentName) {
     }
 }
 
+/** fork: a restart asked for on the page gets presence's grace time, as a start does. */
+export function noteRestartByHand(agentName) {
+    presence[agentName]?.restartedByHand();
+}
+
 export function stopAgent(agentName) {
-    if (agent_processes[agentName]) {
+    if (presence[agentName]) {
+        presence[agentName].stopByHand(); // fork: it stays stopped until an owner next arrives
+    }
+    else if (agent_processes[agentName]) {
         agent_processes[agentName].stop();
     }
 }
 
+// fork: an agent that is gone is no longer watched for
+function endPresence(agentName) {
+    presence[agentName]?.close();
+    delete presence[agentName];
+}
+
 export function destroyAgent(agentName) {
+    endPresence(agentName); // fork
     if (agent_processes[agentName]) {
         agent_processes[agentName].stop();
         delete agent_processes[agentName];
@@ -108,12 +131,14 @@ export function destroyAgent(agentName) {
 export async function destroyAgentAndWait(agentName) {
     const agentProcess = agent_processes[agentName];
     if (!agentProcess) return;
+    endPresence(agentName); // fork
     delete agent_processes[agentName];
     await agentProcess.stopAndWait();
 }
 
 export function shutdown() {
     console.log('Shutting down');
+    for (let agentName in presence) endPresence(agentName); // fork: or an owner could start one again
     for (let agentName in agent_processes) {
         agent_processes[agentName].stop();
     }

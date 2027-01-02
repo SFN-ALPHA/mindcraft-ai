@@ -1,6 +1,8 @@
 import { Agent } from '../agent/agent.js';
 import { serverProxy } from '../agent/mindserver_proxy.js';
 import yargs from 'yargs';
+import settings from '../agent/settings.js'; // fork: for installCleanStop
+import { installCleanStop } from '../fork/presence/clean_stop.js'; // fork
 
 const args = process.argv.slice(2);
 if (args.length < 1) {
@@ -42,6 +44,7 @@ const argv = yargs(args)
         await serverProxy.connect(argv.name, argv.port);
         console.log('Starting agent');
         const agent = new Agent();
+        installCleanStop(agent, settings); // fork: a stop by presence leaves the game and closes the memory
         serverProxy.setAgent(agent);
         await agent.start(argv.load_memory, argv.init_message, argv.note);
     } catch (error) {

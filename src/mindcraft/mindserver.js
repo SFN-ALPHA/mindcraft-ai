@@ -448,6 +448,7 @@ export function createMindServer(host_public = false, port = 8080, options = {})
 
         socket.on('restart-agent', (agentName) => {
             console.log(`Restarting agent: ${agentName}`);
+            mindcraft.noteRestartByHand(agentName); // fork: presence gives it the grace time of a start by hand
             // an agent that is not connected has no socket: asking for it took the whole MindServer down
             agent_connections[agentName]?.socket?.emit('restart-agent');
         });

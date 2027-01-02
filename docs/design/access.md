@@ -15,6 +15,14 @@ If `only_chat_with` is empty, access control is off: everyone is heard, as upstr
 
 `!allowUser(name, minutes=60)` lets a guest in for 1 to 1440 minutes; a second grant replaces the first. There are at most 10 guests, and neither an owner nor the bot can be one. A model may run it only when words of the owner's that the turn answers name the player, as a word, in any case ([which words those are](#which-turn-acts-on-the-owners-words)); typed or picked in the page it always works. `!revokeUser(name)` ends a grant at once. `!whoCanTalk` lists owners and guests.
 
+## When the bot is there at all
+
+With `presence` on in the profile, the bot is in the game only while an owner is on the server: the same names in
+`only_chat_with`, compared the same way. A guest never keeps it there or brings it in, and neither does its own name.
+The parent process looks with a status ping, since a bot that has left cannot see anyone join (`src/fork/presence`).
+It fails towards leaving things as they are: only an answer that names everyone online can send the bot away. What it
+does and how to turn it on is in [deploy/README.md](../../deploy/README.md#online-only-with-the-owner).
+
 ## What a guest may do
 
 `policy.js` classifies every command. One that is not listed is refused, and a unit test fails until a new command is listed.

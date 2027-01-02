@@ -100,6 +100,45 @@ Its `/etc/mindcraft/jarvis.json` may be a full copy of the profile, which overri
 
 Do not do step 2 before step 1: the new unit needs files from the new release.
 
+## Online only with the owner
+
+With presence on, the bot is in the game only while an owner (a name in `only_chat_with`) is on the server. It joins
+when one does, and leaves three minutes after the last one has left. It is off by default.
+
+The service stays up the whole time. Its parent process sends the server a status ping (what the server list shows)
+to the `host` and `port` the bot connects to, and reads who is online. Nothing changes on the game server.
+
+To turn it on, add this to `/etc/mindcraft/jarvis.json` and run `sudo systemctl restart jarvis`:
+
+```json
+"presence": { "enabled": true }
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | presence is on |
+| `leave_after_seconds` | `180` | how long every look must find no owner before the bot leaves |
+| `check_seconds` | `15` | how often it looks |
+
+- The bot leaves only on answers that name everyone online. A server that does not answer, names only some of a
+  crowd (about a dozen is usual) or hides names changes nothing: the bot neither leaves nor joins.
+- An owner needs **Allow Server Listings** on (Options, Online). With it off the server counts the player without
+  naming them, and the bot cannot see them join. A server with `hide-online-players=true` names nobody.
+- To start the bot for a check while you are away, use the [web UI](#web-ui): a start or restart there keeps it in
+  the game for the three minutes. A stop there keeps it out until an owner next joins.
+- While it is out nothing runs. Goals and timers are saved with its memory and taken up when it comes back.
+
+What the log says, once each time something changes. None of these lines names a player.
+
+| Line | Meaning |
+|---|---|
+| `Presence: waiting for an owner to join.` | the server answered and the bot is rightly out |
+| `Presence: an owner joined, starting the bot.` | |
+| `Presence: no owner for 180 s, stopping the bot.` | |
+| `Presence: the server does not answer.` | said once, until it answers again |
+| `Presence: the server does not say who all the players are, ...` | it cannot tell, so it changes nothing |
+| `Presence: the agent did not stop in time, so it is killed.` | the process was stuck; its memory is safe |
+
 ## Egress rules
 
 `nftables/jarvis-egress.nft.example` limits what the two users may send:
@@ -196,6 +235,7 @@ It ends in one of three ways:
 | Exit | Message | Meaning |
 |---|---|---|
 | 0 | `the bot is in the game` | an agent spawned |
+| 0 | `waiting for an owner to join` | [presence](#online-only-with-the-owner) is on, the server answered and no owner is on it |
 | 3 | `running but NOT in the game` | nothing crashed, but no agent spawned |
 | 1 | `the bot did not stay up` | the service or the agent exited. Before the Microsoft sign-in this is expected |
 

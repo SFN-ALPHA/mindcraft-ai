@@ -115,6 +115,12 @@ test('the repo profile with the example values is refused, and with real values 
     assert.deepEqual(profile.model, { ...read(base).model, url: 'http://127.0.0.1:8080/v1' });
 });
 
+test('an install turns presence on with one key and keeps the rest of the release\'s block', t => {
+    const paths = files(t, {}, { name: 'TestBot', model: { url: 'u' }, memory_embedding: null, presence: { enabled: true } });
+    render(repo('profiles/jarvis.json'), paths.overrides, paths.out);
+    assert.deepEqual(read(paths.out).presence, { enabled: true, leave_after_seconds: 180, check_seconds: 15 });
+});
+
 test('the profiles entry of an installed jarvis.env is dropped, and nothing else', () => {
     const env = { SETTINGS_JSON: '{"world":"w","profiles":["/etc/mindcraft/jarvis.json"]}' };
     assert.equal(dropProfiles(env), true);
