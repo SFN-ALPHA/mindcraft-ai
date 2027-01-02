@@ -11,8 +11,8 @@ WorkingDirectory=/opt/mindcraft-dev/servers/%i
 ExecStart=/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms512M -Xmx1G -jar server.jar --nogui
 # a small heap and a hard cap: two of these with 2G heaps, beside parallel test runs, once took all the memory of the
 # container the live bot runs in
-MemoryHigh=1400M
-MemoryMax=1600M
+MemoryHigh=1900M
+MemoryMax=2200M
 MemorySwapMax=128M
 CPUWeight=30
 Restart=on-failure
