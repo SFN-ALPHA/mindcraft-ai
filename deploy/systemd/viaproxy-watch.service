@@ -1,0 +1,42 @@
+# Restarts ViaProxy when one of its threads spins, while the bot is out of the game. Run by viaproxy-watch.timer.
+[Unit]
+Description=Check ViaProxy for a spinning thread
+
+[Service]
+Type=oneshot
+# root, to restart a service. It needs no capability for that, nor to read another user's /proc entries.
+ExecStart=/usr/bin/bash /usr/local/lib/mindcraft/viaproxy-watch.sh
+# the samples of the runs before: without Preserve the folder goes when each run ends, and no thread is ever stuck
+RuntimeDirectory=viaproxy-watch
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+LimitCORE=0
+MemoryMax=64M
+TasksMax=16
+
+# Hardening, as in the other units. Left out: ProtectProc, which would hide the bot's and ViaProxy's processes from
+# a root without capabilities, and PrivateUsers, which is not needed to read them and may cost the right to restart.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# systemctl talks to systemd over a unix socket
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=

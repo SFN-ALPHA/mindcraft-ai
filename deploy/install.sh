@@ -125,6 +125,7 @@ fi
 
 folder root:root 0755 /usr/local/lib/mindcraft
 put root:root 0755 "$here/viaproxy-guard.sh" /usr/local/lib/mindcraft/viaproxy-guard.sh
+put root:root 0755 "$here/viaproxy-watch.sh" /usr/local/lib/mindcraft/viaproxy-watch.sh
 put root:root 0644 "$here/check-settings.cjs" /usr/local/lib/mindcraft/check-settings.cjs
 
 [ -z "$root" ] || folder root:root 0755 /etc/logrotate.d
@@ -146,12 +147,13 @@ config mindcraft /etc/mindcraft/jarvis.json
 config mindcraft /etc/mindcraft/keys.json
 config viaproxy /etc/viaproxy/viaproxy.yml
 
-# only a service whose unit is new here is enabled: a re-run leaves alone what the operator disabled
+# only a service or timer whose unit is new here is enabled: a re-run leaves alone what the operator disabled
 [ -z "$root" ] || folder root:root 0755 /etc/systemd/system
 enable=()
-for unit in viaproxy.service jarvis.service mc-test@.service viaproxy-test.service; do
+for unit in viaproxy.service jarvis.service mc-test@.service viaproxy-test.service \
+    viaproxy-watch.service viaproxy-watch.timer; do
     case "$unit" in
-        viaproxy.service | jarvis.service) [ -e "$root/etc/systemd/system/$unit" ] || enable+=("$unit") ;;
+        viaproxy.service | jarvis.service | viaproxy-watch.timer) [ -e "$root/etc/systemd/system/$unit" ] || enable+=("$unit") ;;
     esac
     put root:root 0644 "$here/systemd/$unit" "/etc/systemd/system/$unit"
 done

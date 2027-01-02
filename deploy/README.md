@@ -314,6 +314,25 @@ The log says `Agent process exited after 3s. Restart 1 in 5s.` for a quick exit,
 Fix the cause and the bot joins at the next try, or run `sudo systemctl restart jarvis` to skip the wait.
 The one exit that is not retried is an error while the bot handles its spawn: the log says `Error in spawn event`, and the service needs that restart.
 
+## The bridge watch
+
+A ViaProxy thread can get stuck on a whole core (seen after the game server restarted during a connection attempt),
+which slows the bot. `viaproxy-watch.timer` runs `viaproxy-watch.sh` every minute, from five minutes after boot.
+
+- A thread is stuck when it used at least 90% of a core in three checks in a row, about three minutes.
+- With the bot out of the game (no `init_agent.js` process of `mindcraft`), it restarts `viaproxy.service`, which
+  restarts `jarvis.service` too.
+- With the bot in the game it only says so, at most every ten minutes, and restarts once the bot has left and the
+  thread is still busy.
+
+```sh
+journalctl -u viaproxy-watch          # the lines with "viaproxy-watch:" are its findings; none means nothing was stuck
+systemctl list-timers viaproxy-watch  # when it ran last and runs next
+```
+
+The journal also notes each run's start and end. `install.sh` enables the timer and does not start it: after the
+first install of it, `sudo systemctl start viaproxy-watch.timer`, or restart the container.
+
 ## Web UI
 
 It listens inside the container only, on port 8080, and has **no login**. Do not expose it.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check ViaProxy for a spinning thread every minute
+
+[Timer]
+# ViaProxy is busy while it starts
+OnBootSec=5min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
