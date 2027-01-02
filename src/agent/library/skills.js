@@ -3,6 +3,7 @@ import * as world from "./world.js";
 import { isChestLike } from '../../fork/storage/containers.js'; // fork: copper chests too
 import { keptByZone, walksOnly } from '../../fork/base/guard.js'; // fork: a zone kept a block; a guest's errand only walks
 import { controlFor, doorSides, ironDoorMoves } from '../../fork/doors.js'; // fork: iron doors and their buttons
+import { shelterRecord, takeShelterDown } from '../../fork/build/temporary.js'; // fork: the shelter's walls are on record
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -1863,6 +1864,7 @@ export async function attackEntity(bot, entity, kill=true) {
         if (inCrossfire(bot) && window_blocks && walker_about() && !creeper_near) {
             const held = await doorFight(bot);
             if (held === 'interrupted' || bot.interrupt_code) return false;
+            await takeShelterDown(bot); // fork: when no enemy is left about
             if (!entityAlive(bot, entity)) {
                 log(bot, `Successfully killed ${entity.name}.`);
                 return true;
@@ -1997,6 +1999,7 @@ export async function attackEntity(bot, entity, kill=true) {
             for (let i = 0; i < 8 && !dropped() && !bot.interrupt_code; i++) await new Promise(resolve => setTimeout(resolve, 50));
             await pickupNearbyItems(bot);
         }
+        await takeShelterDown(bot); // fork: one the bot broke off into to heal, once the drops are picked up
         return true;
     }
 }
@@ -5510,6 +5513,11 @@ function canDigBunker(bot) {
  * @returns {Promise<boolean>} true when the bot is closed in.
  */
 export async function digIn(bot) {
+    const walls = shelterRecord(bot); // fork: the walls go on record, to be taken down again
+    try { return await wallIn(bot, walls); } finally { walls.settle(); }
+}
+
+async function wallIn(bot, walls) { // fork: digIn's body, so that the record is settled however it ends
     if (isSheltered(bot)) return true;
     const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     const count = () => shelterItems(bot).reduce((sum, i) => sum + i.count, 0);
@@ -5570,6 +5578,7 @@ export async function digIn(bot) {
     for (let pass = 0; pass < 3 && !bot.interrupt_code; pass++) {
         const cells = shelterPlan(bot, cell, hostiles);
         if (!cells.length) break;
+        walls.plan(cells, shelterItems(bot)); // fork: on record before any is placed
         for (const p of cells) {
             if (bot.interrupt_code) return false;
             // abort if a creeper lights its fuse right outside our half-built shelter
@@ -5588,6 +5597,7 @@ export async function digIn(bot) {
                 && e.position.y < p.y + 1 && e.position.y + e.height > p.y);
             // (main agent) switched off: survival_hard lost 11 of 38 runs with it, 0 of 14 without (y2_survival, y2a_bisect)
             if (false) { try { bot.attack(inside); } catch (err) {/* gone */} await sleep(150); continue; }
+            walls.using(p, item.name); // fork
             await plugHole(bot, p, item);
         }
     }
@@ -5634,11 +5644,14 @@ async function doorFight(bot) {
     const shut = async () => {
         lower();
         if (!door) return true;
+        const walls = shelterRecord(bot); // fork: a window shut again is a wall on record
+        walls.plan([0, 1].map(dy => cell.plus(door).offset(0, dy, 0)).filter(p => !solidAt(bot, p)), shelterItems(bot)); // fork
         for (const dy of [0, 1]) {
             const p = cell.plus(door).offset(0, dy, 0);
             const item = shelterItems(bot)[0];
-            if (!solidAt(bot, p) && item) await plugHole(bot, p, item);
+            if (!solidAt(bot, p) && item) { walls.using(p, item.name); await plugHole(bot, p, item); } // fork: using
         }
+        walls.settle(); // fork
         if ([0, 1].every(dy => solidAt(bot, cell.plus(door).offset(0, dy, 0)))) door = null;
         return !door;
     };
@@ -5882,6 +5895,7 @@ export async function avoidEnemies(bot, distance=16, max_seconds=-1) {
     let heading = null, heading_since = 0, heading_from = null, last_strike = 0, last_eat = 0, settled_since = 0;
     const avoid = []; // spots that turned out not to be reachable
     let sheltered = false, shelter_tried = 0, shield_up = false, last_dodge = 0;
+    let walled = false; // fork: whether there are walls of this run's to take down
     const lowerShield = () => { if (shield_up) { bot.deactivateItem(); shield_up = false; } };
     const stop = () => { bot.pathfinder.setGoal(null); heading = null; };
     try {
@@ -5903,6 +5917,7 @@ export async function avoidEnemies(bot, distance=16, max_seconds=-1) {
             // opened is no longer a shelter, and the bot runs from it like from anywhere else
             if (isSheltered(bot)) {
                 lowerShield();
+                walled = true; // fork
                 if (!sheltered) { sheltered = true; stop(); bot.modes.pause('unstuck'); log(bot, `Walled myself in against the ${enemy.name}.`); }
                 if (now - last_eat > 2000 && bot.food < 20 && (bot.food <= 17 || bot.health < 20) && foodItem(bot)) {
                     await eatNow(bot);
@@ -5917,6 +5932,7 @@ export async function avoidEnemies(bot, distance=16, max_seconds=-1) {
                 stop();
                 lowerShield();
                 await digIn(bot);
+                walled = true; // fork: also a half built one
                 shelter_tried = Date.now();
                 continue;
             }
@@ -6039,6 +6055,7 @@ export async function avoidEnemies(bot, distance=16, max_seconds=-1) {
         bot.setControlState('sprint', false);
         bot.pathfinder.setGoal(null);
     }
+    if (walled) await takeShelterDown(bot); // fork: the enemy has gone
     log(bot, `Moved ${distance} away from enemies.`);
     return true;
 }

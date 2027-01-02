@@ -105,6 +105,11 @@ export class Work {
         return [...this.jobs].some(job => !job.guest);
     }
 
+    /** Whether a guest's action runs or waits, or was cut short and may be gone back to. */
+    guestErrand() {
+        return [...this.jobs].some(job => !!job.guest) || this.cuts.get('guest')?.until > this.now();
+    }
+
     /** Whether the action running now is a guest's. One that waits, or a mode saving the bot's life, is not. */
     guest() {
         return !!this.running?.guest;

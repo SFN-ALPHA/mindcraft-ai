@@ -250,7 +250,7 @@ export const buildCommands = [
     },
     {
         name: '!removeScaffold',
-        description: 'Take down every temporary block you put up to stand on, also from before a restart, and say what is left.',
+        description: 'Take down every temporary block you put up, to stand on or as a shelter, also from before a restart, and say what is left.',
         perform: async function (agent) {
             let answer;
             const done = await agent.actions.runAction('action:removeScaffold', async () => {

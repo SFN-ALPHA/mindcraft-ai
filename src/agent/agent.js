@@ -23,6 +23,7 @@ import { Access, taking } from '../fork/access/service.js'; // fork: who the bot
 import { plainDeathMessage } from '../fork/access/death.js'; // fork: no names somebody chose
 import { splitWhisper, splitChat, paced, pacedWhisper, hasToolMarkup, holdsTextBack, resultSentence, TOOL_MARKUP_NOTICE } from '../fork/chat.js'; // fork: what is said, and how
 import { thinkingTurn } from '../fork/thinking/service.js'; // fork: thinking depth
+import { tendShelters } from '../fork/build/temporary.js'; // fork: temporary blocks on record
 
 export class Agent {
     /**
@@ -87,6 +88,7 @@ export class Agent {
             { mayTunnel: () => !this.access.guestWork(), mayUseWorkAreas: () => this.access.mayUseWorkAreas() });
         // fork: whatever opens a chest, the registry learns what is in it; a window is its action's until that ends
         watchChests(this.bot, this.storage, () => this.actions.executing ? this.actions.currentActionFn : null);
+        tendShelters(this); // fork: the record of temporary blocks goes by the agent's name, and the model hears of old scaffold
         watchAggro(this.bot);
         installReflexes(this.bot);
         

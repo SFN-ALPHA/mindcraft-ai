@@ -125,12 +125,12 @@ For a cell that no ground the bot can walk to is within reach of, it pillars up 
 | Command | What it does |
 | --- | --- |
 | `!scaffoldTo(x, y, z)` | raises a pillar until the cell is within reach, and says where it stands and how many blocks it used |
-| `!removeScaffold()` | takes down every block on record, top first, and says what is left and why |
+| `!removeScaffold()` | takes down every block on record, top first, the shelter's walls among them, and says what is left and why |
 | `!repairBuild` | after its normal pass, gives the cells out of reach a second one from pillars, each serving all it reaches before it comes down; `scaffold` false turns this off |
 
 - **The column** stands on a whole block up to 4 to the side of the cell, is at most 12 high and no higher than needed, stays out of the cells still to be set and does not touch them, so that nothing gets hung on it. The walk to it digs and builds nothing.
 - **The blocks** are the first of dirt, cobblestone, cobbled deepslate and netherrack that is carried in number enough and not needed by the repair. The game's own scaffolding is not used: it is climbed, not jumped on, and falls when what bears it goes.
-- **The record** is `bots/<bot name>/scaffold.json`, written before each block is placed (temporary file, then rename), with the dimension. After a crash or restart `!removeScaffold` works from it. A cell that holds something else by then is struck off and not dug; grass grown over a dirt block still counts as the dirt.
+- **The record** is `bots/<bot name>/scaffold.json`, written before each block is placed (temporary file, then rename), with the dimension. After a crash or restart `!removeScaffold` works from it, and the model is told once at start that scaffold blocks still stand. A cell that holds something else by then is struck off and not dug; grass grown over a dirt block still counts as the dirt.
 - **An interrupt** leaves the pillar standing and on record, since digging is cancelled while an action is being stopped; the answer says so.
 - **The guard** applies as to any placing and digging: a refusal comes back as a sentence.
 
@@ -140,3 +140,22 @@ Limits:
 
 - Cells near the middle of a wide roof, more than about 3.5 from any ground a pillar can stand on. The bot does not walk onto the roof from its pillar, and does not open doors to pillar up inside.
 - A pillar the bot has left (a fall, a restart elsewhere) and that is more than about 5 high is out of reach from below; its top stays on record and is reported.
+
+## The shelter's walls
+
+When the bot can not fight and walls itself in (`digIn` in `skills.js`), its blocks go on the same record, as kind `shelter`; a record without a kind is scaffold. The planned cells are written once before the first block, and once more only if not all of them were placed, since this runs in a fight. A wall the bot digs out itself (a window to fight through, its way out) is struck off. The code is `build/temporary.js`.
+
+The walls come down, top first, from the recorded blocks only:
+
+- **When a fight ends** and no hostile mob is within 24 blocks.
+- **Later, when the bot is idle** (the mode `shelter_tidying`): walls on record in this dimension within 48 blocks, no hostile mob within 24, no guest's errand held. This also covers a restart. A wall that will not come down is left for ten minutes before it is tried again.
+
+Taking down stops between two blocks when a hostile mob comes within 12 or the bot is hurt; the rest stays on record. A cell that holds something else by then is left alone, and an empty one is struck off without a word. The idle bot never takes scaffold down: that belongs to a job the model is told about.
+
+Limits:
+
+- What the bot dug for its pit or hole is not put back.
+- Only the shelter's walls are recorded: bridges, the pathfinder's towers and other blocks that upstream's skills place are not.
+- Walls put up by a release from before the record are not known, and have to be dug by hand or by command.
+- A mob in a cave below counts as near, so at night a shelter may stand until morning or until the bot is idle somewhere quieter.
+- The idle bot also takes down walls it was asked to put up, once no enemy is near.

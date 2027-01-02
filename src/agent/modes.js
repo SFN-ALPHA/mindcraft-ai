@@ -3,6 +3,7 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import { actOnCombat, TRAVEL } from './combat.js';
+import { shelterTidying } from '../fork/build/temporary.js'; // fork: shelters left standing
 
 export async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -451,6 +452,7 @@ const modes_list = [
             }
         }
     },
+    shelterTidying({ execute, say }), // fork: takes down the shelters left standing, when idle
     {
         name: 'idle_staring',
         description: 'Animation to look around at entities when idle, besides endermen.',

@@ -2,6 +2,8 @@
 // within reach of, and taken down again. Every block is put on record in bots/<bot name>/scaffold.json before it is
 // placed, so that a crash leaves nothing on the owner's building that the bot does not know of. Placing and digging go
 // through bot._genericPlace and bot.dig, which the block guard wraps. Nothing here throws.
+//
+// The same record holds the walls of the emergency shelter, as kind 'shelter' (see temporary.js).
 
 import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
@@ -43,10 +45,11 @@ export function scaffoldFile(name) {
     return path.join('bots', name, 'scaffold.json');
 }
 
-/** The temporary blocks on record, as { x, y, z, block, dimension }. */
+/** The temporary blocks on record, as { x, y, z, block, dimension, kind }: kind is 'scaffold' or 'shelter'. */
 export function readRecord(name) {
     try {
-        return JSON.parse(readFileSync(scaffoldFile(name), 'utf8')).blocks;
+        // records written before there were kinds are all scaffold
+        return JSON.parse(readFileSync(scaffoldFile(name), 'utf8')).blocks.map(one => ({ kind: 'scaffold', ...one }));
     } catch (err) {
         if (err.code === 'ENOENT') return [];
         // an unreadable record is not written over: it is all there is to find the blocks by
@@ -54,7 +57,7 @@ export function readRecord(name) {
     }
 }
 
-function writeRecord(name, blocks) {
+export function writeRecord(name, blocks) {
     const file = scaffoldFile(name);
     mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;
@@ -241,7 +244,7 @@ export async function raiseTo(bot, point, cells, options = {}) {
                 await centre(bot, base);
                 const cell = base.offset(0, height, 0);
                 if (!isReplaceable(bot.blockAt(cell).name)) return await fail(`${bot.blockAt(cell).name} is in the way at ${at(cell)}`);
-                const record = { x: cell.x, y: cell.y, z: cell.z, block, dimension: bot.game.dimension };
+                const record = { x: cell.x, y: cell.y, z: cell.z, block, dimension: bot.game.dimension, kind: 'scaffold' };
                 // on record before it is placed: a crash between the two must not lose it
                 writeRecord(name, [...readRecord(name), record]);
                 try {
@@ -281,14 +284,14 @@ async function digOne(bot, cell) {
 }
 
 // what was dug from the side lies on the ground
-async function pickUp(bot, cells) {
+async function pickUp(bot, cells, stop) {
     const drops = () => Object.values(bot.entities ?? {}).filter(e => e.name === 'item'
         && cells.some(c => Math.abs(e.position.x - c.x - 0.5) < 2 && Math.abs(e.position.z - c.z - 0.5) < 2));
     // a drop is seen a few ticks late, and what fell onto the bot comes in by itself after a moment
     await sleep(600);
     await until(() => drops().length === 0, 800);
     for (const drop of drops().slice(0, 3)) {
-        if (bot.interrupt_code) return;
+        if (bot.interrupt_code || stop?.()) return;
         await walk(bot, new pf.goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0));
         await until(() => !drop.isValid, 1000);
     }
@@ -298,10 +301,11 @@ async function pickUp(bot, cells) {
  * Takes down the temporary blocks on record, top first: from above where the bot stands on them, else from the side.
  * A cell that no longer holds what was put there is struck off and left alone. An interrupt stops it: what is left
  * stays on record, as does what could not be dug.
- * @param {object} [options] - name: whose record. only: records to take down, all by default.
+ * @param {object} [options] - name: whose record. only: records to take down, all by default. stop: asked before each
+ * block; what it returns is why the rest is left standing.
  * @returns {Promise<{ok: boolean, removed: object[], changed: object[], standing: object[], sentence: string}>}
  */
-export async function takeDown(bot, { name = bot.username, only = null } = {}) {
+export async function takeDown(bot, { name = bot.username, only = null, stop = null } = {}) {
     const removed = [], changed = [], standing = [];
     try {
         const wanted = only && new Set(only.map(key));
@@ -318,6 +322,11 @@ export async function takeDown(bot, { name = bot.username, only = null } = {}) {
                 keep('I was stopped');
                 continue;
             }
+            const halt = stop?.();
+            if (halt) {
+                keep(halt);
+                continue;
+            }
             if (record.dimension !== bot.game.dimension) {
                 keep('it is in another dimension');
                 continue;
@@ -326,6 +335,11 @@ export async function takeDown(bot, { name = bot.username, only = null } = {}) {
             const found = bot.blockAt(cell);
             if (!found) {
                 keep('that place is not loaded');
+                continue;
+            }
+            // a wall that was never set, or that a blast took, is nobody's change to tell of
+            if (record.kind === 'shelter' && isReplaceable(found.name)) {
+                forget(name, record);
                 continue;
             }
             if (found.name !== record.block && !GROWS[record.block]?.includes(found.name)) {
@@ -341,14 +355,16 @@ export async function takeDown(bot, { name = bot.username, only = null } = {}) {
             removed.push(record);
             forget(name, record);
         }
-        if (removed.length > 0 && bot.game.gameMode !== 'creative' && !bot.interrupt_code) await pickUp(bot, removed);
+        if (removed.length > 0 && bot.game.gameMode !== 'creative' && !bot.interrupt_code) await pickUp(bot, removed, stop);
     } catch (err) {
         console.warn('Could not take the scaffold down:', err);
         return { ok: false, removed, changed, standing, sentence: `Could not take the scaffold down: ${err.message.replace(/\.$/, '')}.` };
     }
 
     const lines = [];
-    if (removed.length > 0) lines.push(`Took down ${plural(removed.length, 'scaffold block')}.`);
+    const walls = removed.filter(one => one.kind === 'shelter').length;
+    if (removed.length > 0) lines.push(walls === 0 ? `Took down ${plural(removed.length, 'scaffold block')}.`
+        : `Took down ${plural(removed.length, 'temporary block')}, ${walls} of them from a shelter.`);
     if (changed.length > 0)
         lines.push(`${plural(changed.length, 'recorded block')} had been changed by someone else and ${changed.length === 1 ? 'is' : 'are'} left alone.`);
     if (standing.length > 0) {
