@@ -22,8 +22,8 @@ const REPLACEABLE = /^(air|cave_air|void_air|water|lava|fire|soul_fire|short_gra
 const INTERACTIVE = /(_door|_trapdoor|_fence_gate|_button|_bed|_sign|chest|shulker_box|anvil|furnace|_shelf)$|^(lever|barrel|smoker|crafting_table|crafter|brewing_stand|enchanting_table|grindstone|loom|cartography_table|smithing_table|stonecutter|beacon|hopper|dispenser|dropper|repeater|comparator|daylight_detector|note_block|lectern|jukebox|bell|cake)$/;
 const UNSUPPORTED = /(_sign|_banner|_head|_skull|rail|_coral|_coral_fan|vines|_vines_plant)$|^(air|cave_air|void_air|water|lava|fire|soul_fire|bubble_column|bell|vine|glow_lichen|sculk_vein|resin_clump|scaffolding|redstone_wire|tripwire|tripwire_hook|cocoa|wheat|carrots|potatoes|beetroots|torchflower_crop|pitcher_crop|nether_wart|sweet_berry_bush|melon_stem|pumpkin_stem|attached_melon_stem|attached_pumpkin_stem|potted_\w+|nether_portal|end_portal|end_gateway|moving_piston|farmland|dirt_path|kelp_plant|pointed_dripstone|big_dripleaf_stem|frogspawn|lily_pad|light)$/;
 // these fall, so they need something under them
-const FALLS = /^(sand|red_sand|suspicious_sand|suspicious_gravel|gravel|dragon_egg)$|_concrete_powder$|anvil$/;
-const NEEDS_FLOOR = /(_carpet|_pressure_plate)$|^snow$/;
+export const FALLS = /^(sand|red_sand|suspicious_sand|suspicious_gravel|gravel|dragon_egg)$|_concrete_powder$|anvil$/;
+export const NEEDS_FLOOR = /(_carpet|_pressure_plate)$|^snow$/;
 const TALL_PLANT = /^(sunflower|lilac|rose_bush|peony)$/;
 
 // what a block takes from its neighbours or from use: never steered, and not compared

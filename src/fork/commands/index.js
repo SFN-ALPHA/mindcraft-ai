@@ -10,7 +10,8 @@ import { studyCommands } from './study.js';
 import { buildCommands } from './build.js';
 import { supplyCommands } from './supply.js';
 import { patrolCommands } from './patrol.js';
+import { templateEditCommands } from './template_edit.js';
 
-export const forkCommands = [...templateCommands, ...memoryCommands, ...baseCommands, ...accessCommands,
+export const forkCommands = [...templateCommands, ...templateEditCommands, ...memoryCommands, ...baseCommands, ...accessCommands,
     ...thinkingCommands, ...studyCommands, ...buildCommands, ...storageCommands,
     ...supplyCommands, ...patrolCommands];

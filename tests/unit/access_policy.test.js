@@ -19,7 +19,7 @@ test('every registered command is classified', () => {
 
 test('a guest gets chores, items and information', () => {
     for (const command of ['!stats', '!inventory', '!listTemplates', '!describeTemplate', '!compareTemplate', '!identifyBuild',
-        '!repairPlan', '!baseInfo',
+        '!repairPlan', '!baseInfo', '!checkTemplate',
         '!goToPlace', '!whoCanTalk', '!craftRecipe', '!smeltItem', '!consume', '!putInChest', '!equip', '!follow', '!stop'])
         assert.equal(guest(command), undefined, command);
 });
@@ -28,6 +28,7 @@ test('a guest gets nothing that outlasts the request or harms the base', () => {
     const closed = ['!think', '!thoughts', '!thought', '!newAction', '!goal', '!endGoal', '!setMode', '!setTimer', '!restart', '!stfu', '!clearChat',
         '!messageBot', '!recall', '!remember', '!forget', '!pin', '!captureTemplate', '!deleteTemplate',
         '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel', '!rememberPlace',
+        '!newTemplate', '!copyTemplate', '!templateSet', '!templateLayer', '!templateReplace', '!templateResize', '!templateTurn',
         '!forgetPlace', '!protectArea', '!allowArea', '!markZone', '!unmarkZone', '!setSource', '!removeSource', '!addRule', '!removeRule', '!allowUser',
         '!revokeUser', '!fillBlocks', '!placeHere', '!placeExact', '!repairBuild', '!scaffoldTo', '!removeScaffold', '!digDown', '!useOn', '!attack', '!discard', '!goToBed',
         '!takeFromChest', '!clearFurnace', '!tradeWithVillager', '!scanStorage', '!suggestLabels', '!countChest',

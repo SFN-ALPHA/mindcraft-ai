@@ -17,7 +17,7 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!identifyBuild', '!repairPlan', '!findSite', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk',
+        '!compareTemplate', '!checkTemplate', '!identifyBuild', '!repairPlan', '!findSite', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk',
         '!patrolPlan', '!patrolStatus'], { guest: true }),
     // what the chest registry already holds
     ...group(['!storageOverview', '!storageSection', '!whereIs', '!chestInfo', '!stockReport', '!materialsPlan'], { guest: true }),
@@ -68,7 +68,8 @@ export const POLICY = Object.freeze({
     ...group(['!allowArea', '!markZone', '!unmarkZone'], { guest: false, asked: true, cannot: 'change the base\'s zones' }),
     ...group(['!setSource', '!removeSource'], { guest: false, cannot: 'change where things come from' }),
     ...group(['!addRule', '!removeRule'], { guest: false, cannot: 'change the rules' }),
-    ...group(['!captureTemplate', '!deleteTemplate', '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel'],
+    ...group(['!captureTemplate', '!deleteTemplate', '!studyBuild', '!studyBox', '!studyAnswer', '!studySave', '!studyCancel',
+        '!newTemplate', '!copyTemplate', '!templateSet', '!templateLayer', '!templateReplace', '!templateResize', '!templateTurn'],
         { guest: false, cannot: 'change the saved templates' }),
     // scanning, counting, planning and carrying out: they open the owner's chests or change how the room is kept
     ...group(['!scanStorage', '!suggestLabels', '!countChest', '!auditStorage', '!planStore', '!planFetch', '!planTidy',
