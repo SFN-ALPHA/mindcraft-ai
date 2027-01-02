@@ -330,6 +330,43 @@ deploy/deploy.sh <git-ref>
 ```
 
 It pushes the ref to the container, builds `releases/<sha>` with `npm ci`, switches `current`, restarts the bot and watches it for 60 seconds.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
+flowchart LR
+    ws[Workstation<br/>deploy/deploy.sh REF]
+    subgraph ct[The container]
+        direction LR
+        repo[Bare repository<br/>receives the ref]
+        rel[releases/SHA<br/>built with npm ci]
+        cur[current<br/>link to the live release]
+        svc[The bot's service<br/>restarted, watched 60 s]
+        cfg[(/etc/mindcraft, /etc/viaproxy<br/>never overwritten)]
+        state[(/var/lib/mindcraft<br/>memory and records)]
+        repo --> rel --> cur --> svc
+        cfg -.-> svc
+        state <-.-> svc
+    end
+    ok([In the game, or waiting<br/>for an owner])
+    bad([Not in the game,<br/>or did not stay up])
+    rb[deploy/rollback.sh<br/>back to the release before]
+    ws -- git push over SSH --> repo
+    svc --> ok
+    svc --> bad
+    bad --> rb
+    rb -.-> cur
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class ws,rb,repo,rel,cur,svc fork
+    class cfg,state data
+    class ok,bad outside
+    style ct fill:transparent,stroke:#8b949e,stroke-dasharray:5 4
+```
+
 It ends in one of three ways:
 
 | Exit | Message | Meaning |

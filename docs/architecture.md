@@ -10,10 +10,31 @@ Three things to know first:
 
 ## 1. Processes
 
-```
-main.js  (MindServer: web page, agent registry, process control)
-  ├── src/process/init_agent.js  (agent process: one bot)  ──► Minecraft server
-  └── src/process/init_agent.js  (one per profile)         ──► Minecraft server
+In the diagrams, grey is upstream's code, teal is the fork's, orange is a safety check made in code, and blue is outside the program.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
+flowchart LR
+    main[main.js<br/>MindServer: web page,<br/>agent registry, process control]
+    pres[Presence watch<br/>src/fork/presence/]
+    a1[init_agent.js<br/>agent process: one bot]
+    a2[init_agent.js<br/>one per profile]
+    mc[(Minecraft server)]
+    pres -- start, stop --> main
+    main -- spawns --> a1
+    main -- spawns --> a2
+    a1 <--> mc
+    a2 <--> mc
+    pres -. status ping:<br/>who is online? .-> mc
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class main,a1,a2 upstream
+    class pres fork
+    class mc outside
 ```
 
 **`main.js`** sets the working folder to the project folder (`src/utils/project_dir.js`), applies environment and command-line overrides to `settings.js`, starts the MindServer, and creates one agent for each entry in `settings.profiles` (or `--profiles`).
@@ -28,19 +49,54 @@ main.js  (MindServer: web page, agent registry, process control)
 - Anything else, including a kick or a lost Minecraft connection: it is restarted with its saved history and prompted that it was restarted.
 - A process that ran for at least 10 seconds restarts at once. Quicker exits wait 5 seconds, then 10, 20 and so on up to 300, and never give up (`restartDelay` in `src/fork/restart_policy.js`).
 
+With presence on (`src/fork/presence/`, off by default), an agent's life looks like this. Without it, the agent starts with the service and never waits.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Waiting: service starts
+    Waiting --> InGame: an owner joins
+    InGame --> Waiting: no owner for 180 s
+    InGame --> Restarting: crash, kick or lost connection
+    Restarting --> InGame: at once, or after 5 to 300 s
+    InGame --> Stopped: a stop was asked for
+    Stopped --> InGame: an owner joins, or a start from the web page
+    Waiting: Waiting, out of the game
+    InGame: In the game
+    Restarting: Waiting to restart
+    Stopped: Stopped
+```
+
 ## 2. One turn, end to end
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TD
-    A[Chat or whisper in game] --> B[agent.js: filter and gather]
-    B -->|typed !command| F[commands: run it]
+    A([Chat or whisper in game]) --> AC{Access: is this<br/>speaker heard?}
+    AC -- yes --> B[agent.js: filter and gather]
     B --> C[history.js: add turn]
     C --> D[prompter.js: build prompt]
     D --> E[models: call the LLM]
-    E -->|command block| F
-    E -->|plain reply| H[Say it in chat]
+    E -->|command block| P{Access: may this<br/>speaker run it?}
+    P -- yes --> F[commands: run it]
     F --> I[library: skills and world]
-    F -->|result| C
+    I --> G{Block guard: may a<br/>block change here?}
+    G -- yes --> W[(Minecraft world)]
+    AC -- no --> X([Ignored])
+    R[Recall, base book,<br/>thinking depth, prompt layout] --> D
+    E -->|plain reply| H[chat.js: pace it, say it]
+    F -.->|result, or the refusal| C
+    B -.->|typed !command| P
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class B,C,D,E,F,I upstream
+    class R,H fork
+    class AC,P,G safety
+    class A,X,W outside
 ```
 
 ### The message arrives

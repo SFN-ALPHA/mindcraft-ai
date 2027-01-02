@@ -53,26 +53,88 @@ bot   East of the second ladder in the mine, sir. You told me on Tuesday.
 
 | | |
 | --- | --- |
-| **Carrying out a supply plan** | Fetching, gathering, smelting and crafting what a plan lists as one job that survives an interruption. Today the bot does the steps one by one. |
+| **Jobs that survive an interruption** | A supply run or a build that is taken up where it stopped after a restart or a new order. Today such a job starts over from what the bot carries and what stands in the world. |
 | **Keeping what a patrol finds** | Writing finds into the base book and the memory, and patrols that run on a schedule. |
 
 ### Planned
 
-Farming as a standing job · jobs that resume after an interruption · a report when you log in · travel through the Nether.
+Farming as a standing job · a report when you log in · travel through the Nether.
 
 The day's exact state is in [docs/status.md](docs/status.md); the plan is in [docs/roadmap.md](docs/roadmap.md).
 
 ## How it works
 
+In the diagrams, teal is what this fork added, grey is Mindcraft's own code, orange is a safety check made in code, green is a record on disk, and blue is outside the program.
+
+### The whole system
+
+The bot is one more player on your server. It runs in a container of its own, reaches the server through a bridge that translates between game versions, and sends its prompts to a model you host.
+
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart LR
-    P([You and your guests]) -- chat --> A[Access control]
-    A --> M{{Language model}}
-    M -- commands --> T[Tools]
-    T --> G[Block guard]
-    G --> W[(Minecraft world)]
-    K[(Memory, base book,<br/>storage record, templates)] <--> M
-    T <--> K
+    you([You, in the game])
+    server[(Your Minecraft<br/>server, 26.4)]
+
+    subgraph box[One Linux container, no Docker]
+        direction LR
+        bridge[ViaProxy bridge<br/>26.1 to the bot,<br/>26.4 to the server]
+        parent[Parent process<br/>sees who is online,<br/>starts and stops the bot]
+        agent[Agent process<br/>the player in the game]
+        records[(Records on disk<br/>one set per world)]
+        parent --> agent
+        bridge <--> agent
+        agent <--> records
+    end
+
+    model{{Your model server<br/>a local LLM}}
+    embed{{Embedding server<br/>optional}}
+
+    you <-- chat --> server
+    server <--> bridge
+    agent <-- prompt and reply --> model
+    agent -. recall by meaning .-> embed
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class parent,agent fork
+    class bridge upstream
+    class records data
+    class you,server,model,embed outside
+    style box fill:transparent,stroke:#8b949e,stroke-dasharray:5 4
+```
+
+### One request, start to finish
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You
+    participant Gate as Access control
+    participant Prompt as Prompt and<br/>thinking depth
+    participant LLM as Language model
+    participant Cmd as Commands<br/>and tools
+    participant Guard as Block guard
+    participant World as Minecraft world
+
+    You->>Gate: "Fix the house by the river."
+    Note over Gate: A stranger's line stops here.<br/>It never reaches the model.
+    Gate->>Prompt: the owner's turn
+    Note over Prompt: Adds the base book, what memory recalls,<br/>and how hard to think about this
+    Prompt->>LLM: prompt
+    Prompt-->>You: "Let me think about that, sir."
+    loop Until a reply has no command
+        LLM->>Cmd: a command, such as !repairPlan
+        Cmd->>Gate: May this speaker run it?
+        Cmd->>Guard: dig, place
+        Guard->>World: only where the zones allow
+        World-->>Cmd: what came of it
+        Cmd-->>LLM: the result, as short text
+    end
+    LLM-->>You: The answer: short in chat, the full plan in its notes
 ```
 
 Three ideas shape it.
@@ -82,6 +144,96 @@ Three ideas shape it.
 **Tools, not scripts.** A feature is a way for the model to *find out* (what is in this chest, what stands on this site), a small way to *act* that reports exactly what came of it, and *knowledge that lasts*. Code takes over only where a chain of model turns cannot do the job: precision, speed, a search, or safety. Plans made by code come back as text that you or the model can change before anything happens.
 
 **Knowledge outlasts the conversation.** What you said last month, where things are, what is in the chests and what the rules are live in records on disk, not in a chat window that scrolls away.
+
+### A job, chained from tools
+
+No command repairs "the house by the river". The model works the job out from small tools, each of which answers in text it can read, and it can stop, ask you or change the plan between any two of them.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
+flowchart TB
+    ask([You: fix the house by the river])
+
+    subgraph find[Find out: each answers in short text]
+        direction LR
+        a1[!pointedAt<br/>which block<br/>you mean] --> a2[!identifyBuild<br/>which template,<br/>turned which way] --> a3[!repairPlan<br/>ground to fill,<br/>blocks to set] --> a4[!materialsPlan<br/>what it takes,<br/>from which chest]
+    end
+
+    subgraph act[Act: each reports what came of it]
+        direction LR
+        b1[!getMaterials<br/>take, craft, smelt] --> b2[!repairBuild<br/>set each block,<br/>facing as recorded]
+    end
+
+    know[(Templates, storage record,<br/>base book, memory)]
+    check{!repairPlan again:<br/>anything still missing?}
+    done([Tells you what was done<br/>and what it still lacks])
+
+    ask --> find
+    find -- a plan you can change --> act
+    act --> check
+    check -- yes --> find
+    check -- no --> done
+    know <-.-> find
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class a1,a2,a3,a4,b1,b2 fork
+    class know data
+    class ask,done outside
+    style find fill:transparent,stroke:#8b949e
+    style act fill:transparent,stroke:#8b949e
+```
+
+### What it knows
+
+Each world has its own records, so moving the bot to another server does not mix up two bases. What is true everywhere goes with it.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
+flowchart TB
+    subgraph per[Kept apart for each world]
+        direction LR
+        base[(Base book<br/>places, zones,<br/>rules, sources)]
+        store[(Storage record<br/>chests, labels,<br/>counts)]
+        placed[(Memories with a place<br/>events, locations,<br/>past conversation)]
+        hist[(The conversation<br/>summary, goal,<br/>long thoughts)]
+    end
+    subgraph all[The same in every world]
+        direction LR
+        facts[(Facts and<br/>preferences)]
+        tpl[(Templates<br/>captured, learned,<br/>imported, designed)]
+        guests[(Guest list)]
+    end
+
+    prompt[Every prompt]
+    tools[Commands and tools]
+    guard[Block guard]
+    access[Access control]
+
+    base --> prompt
+    placed --> prompt
+    hist --> prompt
+    facts --> prompt
+    base --> guard
+    guests --> access
+    tools <--> store
+    tools <--> tpl
+    tools <--> base
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class base,store,placed,hist,facts,tpl,guests data
+    class prompt,tools fork
+    class guard,access safety
+    style per fill:transparent,stroke:#8b949e
+    style all fill:transparent,stroke:#8b949e
+```
 
 ## Quick start
 
@@ -140,5 +292,42 @@ You need Node.js 22.5 or later, a Minecraft Java server (start with one you can 
 ## Built on Mindcraft
 
 [Mindcraft](https://github.com/mindcraft-bots/mindcraft), by Kolby Nottingham, its development team and many contributors, connects language models to Minecraft through [Mineflayer](https://github.com/PrismarineJS/mineflayer). Everything this bot can do with its body starts with their work: the skills, the command system, the model backends and the agent loop. Their research on agents working together is [Collaborating Action by Action](https://arxiv.org/abs/2504.17950). If you want a platform for trying models and multiple agents, use theirs.
+
+Upstream's code is all still here and still does the work it did. The fork's code sits beside it in `src/fork/` and reaches it through small marked hooks, so every layer of Mindcraft has gained something without being rewritten:
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 480}}}%%
+flowchart TB
+    subgraph L1[Processes]
+        direction LR
+        f1[Presence: in the game only while you are<br/>Restarts that back off, a watchdog for a stuck loop] -. hooks into .-> u1[MindServer and<br/>agent processes]
+    end
+    subgraph L2[The agent and the model]
+        direction LR
+        f2[Access control, long-term memory, base book<br/>Thinking depth, a prompt the model server can reuse] -. hooks into .-> u2[Agent loop, history, modes<br/>Prompter and model backends]
+    end
+    subgraph L3[Commands and skills]
+        direction LR
+        f3[Some 80 commands: storage, supply, templates, patrol<br/>Exact placing, doors, checks on generated code] -. hooks into .-> u3[Command system, code sandbox<br/>Skills: move, dig, place, craft, fight]
+    end
+    subgraph L4[The game client]
+        direction LR
+        f4[Block guard around every dig and place<br/>Fixes for servers newer than the client] -. wraps .-> u4[Mineflayer and<br/>its pathfinder]
+    end
+    L1 --> L2 --> L3 --> L4
+
+    classDef fork fill:#0b7285,stroke:#08545f,color:#fff
+    classDef upstream fill:#5c6670,stroke:#3f474e,color:#fff
+    classDef data fill:#2b7a4b,stroke:#1d5534,color:#fff
+    classDef outside fill:#4c5bb5,stroke:#37438a,color:#fff
+    classDef safety fill:#b4540a,stroke:#7f3a05,color:#fff
+    class u1,u2,u3,u4 upstream
+    class f1,f2,f3 fork
+    class f4 safety
+    style L1 fill:transparent,stroke:#8b949e
+    style L2 fill:transparent,stroke:#8b949e
+    style L3 fill:transparent,stroke:#8b949e
+    style L4 fill:transparent,stroke:#8b949e
+```
 
 This fork starts at upstream [`v0.2.0`](https://github.com/mindcraft-bots/mindcraft/tree/v0.2.0) and departs from it on purpose and for good, recording each departure. It keeps the MIT licence; see [LICENSE](LICENSE).
