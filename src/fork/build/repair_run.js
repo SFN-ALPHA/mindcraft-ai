@@ -11,9 +11,13 @@ import { placeExact } from './place.js';
 import { raiseTo, takeDown } from './scaffold.js';
 import { describe, isReplaceable } from './placement.js';
 
-export const LIMIT = 40; // cells tried in a call, which keeps one to a few minutes
+export const LIMIT = 40; // cells tried in a call of a repair, unless the model says otherwise
+// a house that is mostly not there would take dozens of calls at that, each a turn of the model's, so such a call is
+// bounded by time instead
+export const CALL_TIME = 10 * 60 * 1000;
 export const MAX_ANSWER = 900;
 const PROGRESS = 10;
+const PROGRESS_LINES = 5; // they are part of the answer the model reads
 const EXAMPLES = 3;
 // a click the server now and then lets pass without a word
 const IGNORED_CLICK = /did not put anything there|nothing appeared/;
@@ -88,8 +92,8 @@ const point = (p) => `(${p.x}, ${p.y}, ${p.z})`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // what is left, a line for each reason, and what has to happen before more can be done
-function report({ name, plan, fresh, total, set, left, untried, stopped, replace, bot, itemExists, unlimited, scaffolds }) {
-    const lines = [`${stopped ? 'Stopped. ' : ''}Repairing ${name}: set ${set} of ${plural(total, 'cell')}.`, ...scaffolds];
+function report({ name, doing, plan, fresh, total, set, left, untried, stopped, replace, bot, itemExists, unlimited, scaffolds }) {
+    const lines = [`${stopped ? 'Stopped. ' : ''}${doing} ${name}: set ${set} of ${plural(total, 'cell')}.`, ...scaffolds];
     for (const [group, title] of GROUPS) {
         const cells = left.filter(one => one.group === group);
         if (cells.length === 0) continue;
@@ -119,6 +123,7 @@ function report({ name, plan, fresh, total, set, left, untried, stopped, replace
     const done = more === 0 && hidden === 0 && (differs === 0 || !replace);
     // a cell under one that was set is out of the plan's sight, which looks down to the first firm block
     if (done && left.length > 0) lines.push('The new plan lists nothing more, though not all of these were set.');
+    else if (done && plan.building) lines.push(differs > 0 ? 'Nothing else is missing.' : 'The build is complete.');
     else if (done) lines.push(differs > 0 ? 'Nothing else needs repair.' : 'Nothing needs repair.');
     else if (stopped || untried.length > 0) lines.push('Call repairBuild again to go on.');
     else if (lacking.length > 0) lines.push('Fetch or craft what is lacking, then call repairBuild again.');
@@ -160,15 +165,16 @@ function scaffoldLines(stood, standing, refusal) {
 
 /**
  * Sets the cells of the repair of a template placed as { turns, origin }, as many as the limit allows and the bot
- * carries items for. Returns { ok, set, total, text }; text is what to tell the model.
+ * carries items for; where nothing of it stands, that builds it. Without a limit a repair tries LIMIT cells, and a
+ * template mostly not there as many as CALL_TIME allows. Returns { ok, set, total, text }; text is what to tell the model.
  * @param {object} options - readBlock and itemExists as repairPlan takes them; replace also changes the blocks that
  * differ; around levels the ground that far out; scaffold false builds no pillar for cells out of reach; name says
  * whose scaffold record is used; place, raise and lower stand in for placeExact, raiseTo and takeDown; log hears how
  * far it is.
  */
 export async function runRepair(bot, template, placement,
-    { readBlock, itemExists, replace = false, limit = LIMIT, around, scaffold = true, name = bot.username,
-        place = placeExact, raise = raiseTo, lower = takeDown, log = () => {} }) {
+    { readBlock, itemExists, replace = false, limit, around, scaffold = true, name = bot.username,
+        place = placeExact, raise = raiseTo, lower = takeDown, log = () => {}, now = Date.now }) {
     const planned = () => repairPlan(template, placement, readBlock, { itemExists, around });
     const plan = planned();
     if (!plan.ok) return { ok: false, set: 0, total: 0, text: plan.error };
@@ -177,12 +183,17 @@ export async function runRepair(bot, template, placement,
     const unlimited = bot.game.gameMode === 'creative' || !!bot.modes?.isOn('cheat');
     const cells = cellsOf(plan, replace);
     const total = cells.length;
+    const most = limit ?? (plan.counts.stands * 2 < plan.counts.blocks ? total : LIMIT);
+    const doing = plan.building ? 'Building' : 'Repairing';
+    const every = Math.max(PROGRESS, Math.ceil(Math.min(most, total) / PROGRESS_LINES));
+    const start = now();
+    const late = () => now() - start >= CALL_TIME;
     const retried = new Set();
     const left = [];
     let set = 0, tried = 0, next = 0, stopped = false;
     const lacks = (cell) => !unlimited && Object.entries(itemsFor(cell.entry, itemExists))
         .some(([item, count]) => countOf(bot, item) < count);
-    for (; next < cells.length && tried < limit; next++) {
+    for (; next < cells.length && tried < most && !late(); next++) {
         if (bot.interrupt_code) {
             stopped = true;
             break;
@@ -209,7 +220,27 @@ export async function runRepair(bot, template, placement,
         }
         if (result.ok) set++;
         else left.push({ cell, group: groupOf(result.reason), reason: result.reason });
-        if (tried % PROGRESS === 0) log(`Repairing: ${set} of ${total} cells set so far.`);
+        if (tried % every === 0) log(`${doing}: ${set} of ${total} cells set so far.`);
+    }
+
+    // what had nothing to click may have it now that the rest stands: without this a whole house takes more calls for
+    // the few cells that hang on a later one. They have been tried, so the limit does not count them again
+    let more = !stopped;
+    while (more) {
+        more = false;
+        for (const one of left.filter(one => one.group === 'support')) {
+            if (bot.interrupt_code) stopped = true;
+            if (stopped || late()) break;
+            if (lacks(one.cell)) continue;
+            const result = await place(bot, one.cell, one.cell.entry, { replace: one.cell.dig });
+            if (result.ok) {
+                left.splice(left.indexOf(one), 1);
+                set++;
+                more = true;
+            } else if (!bot.interrupt_code) {
+                Object.assign(one, { group: groupOf(result.reason), reason: result.reason });
+            }
+        }
     }
 
     const stood = [], standing = [];
@@ -250,7 +281,7 @@ export async function runRepair(bot, template, placement,
         };
 
         const tried_from = new Set();
-        while (!bot.interrupt_code) {
+        while (!bot.interrupt_code && !late()) {
             const target = pool().find(one => one.group === 'reach' && !tried_from.has(one) && !lacks(one.cell));
             if (!target) break;
             tried_from.add(target);
@@ -283,7 +314,7 @@ export async function runRepair(bot, template, placement,
 
     const text = report({
         scaffolds: scaffoldLines(stood, standing, refusal),
-        name: template.name, plan, fresh: planned(), total, set, left, untried: cells.slice(next),
+        name: template.name, doing, plan, fresh: planned(), total, set, left, untried: cells.slice(next),
         stopped, replace, bot, itemExists, unlimited,
     });
     return { ok: true, set, total, text };

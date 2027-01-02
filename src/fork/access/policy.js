@@ -17,7 +17,7 @@ export const POLICY = Object.freeze({
     // they only look
     ...group(['!stats', '!inventory', '!nearbyBlocks', '!blockAt', '!locate', '!describeBlocks', '!scanBlocks',
         '!craftable', '!entities', '!modes', '!getCraftingPlan', '!listTemplates', '!describeTemplate',
-        '!compareTemplate', '!identifyBuild', '!repairPlan', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk',
+        '!compareTemplate', '!identifyBuild', '!repairPlan', '!findSite', '!studyInfo', '!pointedAt', '!baseInfo', '!sources', '!permissionsAt', '!whoCanTalk',
         '!patrolPlan', '!patrolStatus'], { guest: true }),
     // what the chest registry already holds
     ...group(['!storageOverview', '!storageSection', '!whereIs', '!chestInfo', '!stockReport', '!materialsPlan'], { guest: true }),

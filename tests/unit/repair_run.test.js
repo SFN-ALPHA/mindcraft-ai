@@ -56,7 +56,9 @@ test('the ground is set first, then the blocks, and the house is whole again', a
     // grass is not asked for, and the second halves come with the first
     assert.ok(!calls.some(c => /grass_block|half=upper|part=head/.test(c.entry)));
     assert.ok(calls.every(c => c.replace === false));
-    assert.match(log[0], /^Repairing: 10 of \d+ cells set so far\.$/);
+    // a long call says a few times how far it is, not every ten cells
+    assert.match(log[0], /^Repairing: \d+ of \d+ cells set so far\.$/);
+    assert.ok(log.length <= 5);
     assert.match((await run()).text, /set 0 of 0 cells\.\nNothing needs repair\./);
 });
 

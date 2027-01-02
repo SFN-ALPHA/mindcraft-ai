@@ -158,6 +158,29 @@ function standingOf(world, name) {
 }
 
 const TOWER = 'gametest_tower';
+const HUT = 'gametest_hut';
+
+// a hut of 5 by 4 by 5 on grass of its own: plank walls, a door, a window, a slab roof, a torch and a bed inside.
+// Captured as a template, its corner at (4, 1, 4) of the site
+async function hut(world, run) {
+    const { at, fill, teleport, expectBlock } = world;
+    rmSync(path.join(templateDir(world.bot.username), `${HUT}.json`), { force: true });
+    await teleport(12, 1, 12);
+    await fill(0, 0, 0, 14, 0, 14, 'grass_block');
+    await fill(4, 1, 4, 8, 3, 8, 'oak_planks');
+    await fill(5, 1, 5, 7, 3, 7, 'air');
+    await fill(4, 4, 4, 8, 4, 8, 'oak_slab');
+    await set(world, [6, 1, 8], 'oak_door[facing=north,half=lower]');
+    await set(world, [6, 2, 8], 'oak_door[facing=north,half=upper]');
+    await set(world, [4, 2, 6], 'glass_pane[north=true,south=true]');
+    await set(world, [5, 1, 5], 'red_bed[facing=east,part=foot]');
+    await set(world, [6, 1, 5], 'red_bed[facing=east,part=head]');
+    await set(world, [7, 2, 6], 'wall_torch[facing=west]');
+    await expectBlock(8, 4, 8, 'oak_slab');
+    const low = at(4, 1, 4), high = at(8, 4, 8);
+    assert.match(run(`!captureTemplate("${HUT}", ${low.x}, ${low.y}, ${low.z}, ${high.x}, ${high.y}, ${high.z})`), /^Saved template/);
+    return low;
+}
 
 export const tests = [
     {
@@ -215,6 +238,65 @@ export const tests = [
                 assert.deepEqual(readRecord(bot.username), []);
             } finally {
                 remove();
+            }
+        }
+    },
+    {
+        name: 'from nothing: a hut is captured, cleared away and built again in survival until repairPlan finds nothing missing',
+        run: async (world) => {
+            const { bot } = world;
+            const run = commandRunner(bot);
+            rmSync(scaffoldFile(bot.username), { force: true });
+            try {
+                const low = await hut(world, run);
+                const call = `"${HUT}", 0, ${low.x}, ${low.y}, ${low.z}`;
+                await world.fill(4, 1, 4, 8, 4, 8, 'air');
+                await world.command('/kill @e[type=item]');
+                await ready(world, { oak_planks: 48, oak_slab: 26, oak_door: 1, glass_pane: 1, red_bed: 1, torch: 1, dirt: 16 }, [1, 1, 11]);
+
+                const plan = run(`!repairPlan(${call})`);
+                console.log(plan);
+                assert.match(plan, /^Building gametest_hut, /);
+                let done = '';
+                for (let i = 0; i < 4 && !done.includes('The build is complete.'); i++) {
+                    done = await run(`!repairBuild(${call})`);
+                    console.log(done);
+                }
+                assert.match(done, /The build is complete\./);
+                assert.match(run(`!repairPlan(${call})`), /^This is gametest_hut, .* 0 are missing\.\nNothing needs repair\.$/);
+                // nothing of a pillar is left: no dirt above the ground
+                assert.deepEqual(standingOf(world, 'dirt').filter(cell => cell.split(' ')[1] !== '0'), []);
+                assert.deepEqual(readRecord(bot.username), []);
+            } finally {
+                rmSync(path.join(templateDir(bot.username), `${HUT}.json`), { force: true });
+            }
+        }
+    },
+    {
+        name: 'findSite: the places offered on the platform leave a wall that stands there alone',
+        run: async (world) => {
+            const { bot, at } = world;
+            const run = commandRunner(bot);
+            try {
+                await hut(world, run);
+                await world.fill(4, 1, 4, 8, 4, 8, 'air');
+                await world.fill(9, 1, 7, 9, 3, 7, 'cobblestone');
+                await world.expectBlock(9, 3, 7, 'cobblestone');
+                await world.teleport(7, 1, 7);
+                const answer = run(`!findSite("${HUT}", 0, 10)`);
+                console.log(answer);
+                const sites = [...answer.matchAll(/turns 0 \([^)]*\), x (-?\d+), y (-?\d+), z (-?\d+)/g)]
+                    .map(found => found.slice(1).map(Number));
+                assert.ok(sites.length > 0, answer);
+                const wall = at(9, 1, 7);
+                for (const [x, y, z] of sites) {
+                    assert.equal(y, wall.y);
+                    // the footprint and the ring the plan fills, on the grass and clear of the wall
+                    assert.ok(wall.x < x - 1 || wall.x > x + 5 || wall.z < z - 1 || wall.z > z + 5, `${x} ${y} ${z}`);
+                    assert.ok(x - 1 >= at(0, 0, 0).x && x + 5 <= at(14, 0, 0).x && z - 1 >= at(0, 0, 0).z && z + 5 <= at(0, 0, 14).z);
+                }
+            } finally {
+                rmSync(path.join(templateDir(bot.username), `${HUT}.json`), { force: true });
             }
         }
     },

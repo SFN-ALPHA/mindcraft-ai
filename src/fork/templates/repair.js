@@ -25,6 +25,8 @@ const ATTACHED = /(_door|trapdoor|_bed|torch|_carpet|rail|_sign|_button|_pressur
 const JOINING = /(_fence|_fence_gate|_wall|_pane|_bars)$/;
 export const GRASSY = ['grass_block', 'podzol', 'mycelium', 'dirt_path'];
 const GROUND = ['soil', 'loose', 'rock'];
+// what can be found where a template wants it without anyone having built
+const NATURAL = [...GROUND, 'plant', 'liquid', 'foliage'];
 const DOOR_SIDES = { north: 'south', south: 'north', east: 'west', west: 'east' };
 
 const isGround = (block) => !!block && block.name !== 'snow' && GROUND.includes(natureOf(block.name));
@@ -310,7 +312,7 @@ function listCounts(tally) {
 }
 
 // how the template lies, told by its door if it has one
-function lie(template, turned, turns) {
+export function lie(template, turned, turns) {
     const front = turned.learned?.front;
     if (front) return `front to the ${front}`;
     const door = turned.palette.map(parseEntry)
@@ -333,15 +335,19 @@ function hollowLine({ sides, columns, depth, cells, materials, reach, deep, wet,
 }
 
 function planText(plan, how) {
-    const { origin, counts, place, replace, extra, debris, ground, materials, unsure } = plan;
-    const lines = [`This is ${plan.name}, ${how}, lowest corner (${origin.x}, ${origin.y}, ${origin.z}). ` +
-        `${counts.stands} of its ${counts.blocks} blocks stand, ${place.length} are missing` +
-        `${replace.length ? `, ${replace.length} differ` : ''}.`];
+    const { origin, counts, place, replace, extra, debris, ground, materials, unsure, building } = plan;
+    const corner = `lowest corner (${origin.x}, ${origin.y}, ${origin.z})`;
+    const lines = [building
+        ? `Building ${plan.name}, ${how}, ${corner}: nothing of it stands yet, ${place.length} of its ${counts.blocks} blocks ` +
+            `to set${replace.length ? `, ${replace.length} places hold something else` : ''}.`
+        : `This is ${plan.name}, ${how}, ${corner}. ` +
+            `${counts.stands} of its ${counts.blocks} blocks stand, ${place.length} are missing` +
+            `${replace.length ? `, ${replace.length} differ` : ''}.`];
     if (place.length === 0 && ground.cells.length === 0 && replace.length === 0) lines.push('Nothing needs repair.');
     if (ground.cells.length > 0)
         lines.push(`First the ground, missing in ${ground.columns} columns, up to ${ground.depth} deep: ${listCounts(materials.ground)}.`);
     const items = listCounts(materials.items);
-    if (place.length > 0 && items) lines.push(`To put back: ${items}.`);
+    if (place.length > 0 && items) lines.push(`${building ? 'It takes' : 'To put back'}: ${items}.`);
     const loose = { ...materials.not_items };
     delete loose.air;
     if (Object.keys(loose).length > 0) lines.push(`Also wanted but not items: ${listCounts(loose)}.`);
@@ -373,6 +379,7 @@ function planText(plan, how) {
  * ground.cells and then place are to be set in their order; replace needs the owner's word; extra and debris are
  * only listed. doubt is a sentence about the match itself, such as the text of identify when two are close. around
  * is how far out the ground is levelled, up to LEVEL_REACH, and it takes the owner's word to be more than AROUND;
+ * building says that nothing of the template has been built yet, so this is a build and not a repair;
  * hollow is what lies hollow beyond it, { columns, depth, cells, sides, materials, reach, ... }, or null.
  */
 export function repairPlan(template, placement, readBlock,
@@ -391,6 +398,7 @@ export function repairPlan(template, placement, readBlock,
             Math.min(Math.max(around, AROUND), LEVEL_REACH));
         const place = [], replace = [], extra = [], debris = [];
         const counts = { blocks: 0, stands: 0, kin: 0, unloaded: 0 };
+        let made = 0; // standing blocks that somebody put there, which the ground that was there already is not
         indexes.forEach((index, i) => {
             const want = wants[index];
             if (want.name === VOID) return;
@@ -408,6 +416,7 @@ export function repairPlan(template, placement, readBlock,
             if (found === 'same' || found === 'kin') {
                 counts.stands++;
                 if (found === 'kin') counts.kin++;
+                if (at.y > ground.surface || !NATURAL.includes(natureOf(want.name))) made++;
             } else if (found === 'missing') {
                 const sign = signs.get(local.join(','));
                 place.push({ ...at, entry, ...(standing !== 'air' && { clear: block.name }), ...(sign && { sign }) });
@@ -440,6 +449,7 @@ export function repairPlan(template, placement, readBlock,
             ok: true,
             name: template.name,
             turns, origin: { ...origin }, size, counts,
+            building: made === 0 && place.length > 0,
             place: ordered, replace, extra, debris,
             ground: { cells: ground.cells, columns: ground.columns, depth: ground.depth, surface: ground.surface },
             hollow: ground.hollow,

@@ -3,16 +3,19 @@
 
 import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
+import { verdict } from '../base/zones.js';
 import { placeExact } from '../build/place.js';
 import { isReplaceable } from '../build/placement.js';
-import { carried, comesWith, exact, LIMIT, runRepair } from '../build/repair_run.js';
+import { carried, comesWith, exact, runRepair } from '../build/repair_run.js';
 import { raiseTo, takeDown } from '../build/scaffold.js';
+import { findSites, MAX_RADIUS, RADIUS, siteText } from '../build/site.js';
 import { growBox } from '../templates/analyse.js';
 import { identify } from '../templates/fit.js';
 import { listTemplates, loadTemplate } from '../templates/library.js';
 import { natureOf } from '../templates/natural.js';
 import { AROUND, LEVEL_REACH, repairPlan } from '../templates/repair.js';
-import { blockReader, itemCheck, safely } from './templates.js';
+import { parseEntry } from '../templates/template.js';
+import { blockReader, dimensionOf, itemCheck, safely } from './templates.js';
 
 const coordinate = (axis) => ({ type: 'int', description: `${axis} coordinate of the cell` });
 
@@ -79,6 +82,7 @@ const PARTS = {
     },
     place: {
         title: 'Blocks to put back, in this order, after the ground',
+        building: 'Blocks to set, in this order, after the ground',
         lines: (plan) => plan.place.filter(c => !comesWith(c, plan.place)).map(c => `${at(c)} ${exact(c.entry)}` +
             (c.clear && !isReplaceable(c.clear) ? ` (${c.clear} is there: replace true)` : '')),
     },
@@ -90,7 +94,8 @@ const PARTS = {
 
 // the plan is made anew at every call, so placed cells drop out and the pages move up
 function cellPage(plan, part, page) {
-    const { title, lines } = PARTS[part];
+    const { lines } = PARTS[part];
+    const title = (plan.building && PARTS[part].building) || PARTS[part].title;
     const all = lines(plan);
     if (all.length === 0) return `The plan has no cells under ${part}.`;
     const pages = Math.ceil(all.length / PAGE);
@@ -100,6 +105,27 @@ function cellPage(plan, part, page) {
     const more = all.length - page * PAGE;
     if (more > 0) text.push(`${more} more, ask for page ${page + 1} to read on; once you have placed these, ask for page 1 again.`);
     return text.join('\n');
+}
+
+const zonesOf = (agent) => agent.base?.enabled ? agent.base.zones() : [];
+
+// said up front: otherwise the refusals come one cell at a time while building. A differing block is set only on the
+// owner's word, but where nothing may be placed that does not help either
+function zoneWarning(agent, plan) {
+    const zones = zonesOf(agent);
+    if (zones.length === 0) return '';
+    const cells = [...plan.ground.cells, ...plan.place, ...plan.replace];
+    const dimension = dimensionOf(agent.bot);
+    const refused = new Map();
+    for (const cell of cells) {
+        const said = verdict(zones, dimension, cell, { action: 'place', block: parseEntry(cell.entry).name });
+        if (!said.allowed) refused.set(said.zone.name, (refused.get(said.zone.name) ?? 0) + 1);
+    }
+    if (refused.size === 0) return '';
+    const count = [...refused.values()].reduce((sum, n) => sum + n, 0);
+    const names = [...refused.keys()].map(name => `"${name}"`).join(' and ');
+    return `Building is refused for ${count} of the ${cells.length} cells, inside the protected zone ${names}. ` +
+        'Only if the owner says so, allowArea with kind build opens it; or build elsewhere (findSite).\n';
 }
 
 const corner = (axis) => ({ type: 'int', description: `${axis} coordinate of the opposite corner, only for a box`, optional: true });
@@ -144,11 +170,31 @@ export const buildCommands = [
         })
     },
     {
-        name: '!repairPlan',
-        description: 'List what it takes to make a building match a template again: the ground to fill, the blocks to put back, the materials and what differs. Give it what identifyBuild said. It changes nothing.',
+        name: '!findSite',
+        description: 'Find ground near you where a template would fit, to build a copy of it: clear, nearly level, dry and not protected. Gives the best three spots with turns and lowest corner for repairPlan. It changes nothing.',
         params: {
             'name': { type: 'string', description: 'the name of the template' },
-            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild said', domain: [0, 3, '[]'] },
+            'turns': { type: 'int', description: 'quarter turns, 0 to 3; -1 or left out for any', optional: true, default: -1, domain: [-1, 3, '[]'] },
+            'radius': { type: 'int', description: 'how far from you to look', optional: true, default: RADIUS, domain: [1, MAX_RADIUS, '[]'] },
+        },
+        perform: safely('look for a site', function (agent, name, turns = -1, radius = RADIUS) {
+            if (![-1, 0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, or -1 for any, not ${turns}.`;
+            if (!Number.isInteger(radius) || radius < 1 || radius > MAX_RADIUS)
+                return `radius is a whole number from 1 to ${MAX_RADIUS}, not ${radius}.`;
+            const template = loadTemplate(agent.name, name);
+            const found = findSites(template, blockReader(agent.bot), {
+                around: agent.bot.entity.position.floored(), radius, turns: turns === -1 ? undefined : [turns],
+                zones: zonesOf(agent), dimension: dimensionOf(agent.bot),
+            });
+            return siteText(template.name, found, radius);
+        })
+    },
+    {
+        name: '!repairPlan',
+        description: 'List what it takes to make a building match a template again, which also builds the template from nothing on a clear site: the ground to fill, the blocks to set, the materials and what differs. Give it what identifyBuild or findSite said. It changes nothing.',
+        params: {
+            'name': { type: 'string', description: 'the name of the template' },
+            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild or findSite said', domain: [0, 3, '[]'] },
             'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
             'part': { type: 'string', description: 'ground, place or replace to list its cells; leave out for the summary', optional: true },
             'page': { type: 'int', description: 'which page of the cells', optional: true, default: 1 },
@@ -167,27 +213,29 @@ export const buildCommands = [
                 { itemExists: itemCheck(agent.bot), around });
             if (!plan.ok) return plan.error;
             if (listed !== undefined) return cellPage(plan, listed, page);
-            if (plan.ground.cells.length === 0 && plan.place.length === 0) return plan.text;
-            return `${plan.text}\nrepairBuild carries out the repair. repairPlan with part "ground", "place" or "replace" lists the cells.`;
+            const warning = zoneWarning(agent, plan);
+            if (plan.ground.cells.length === 0 && plan.place.length === 0) return warning + plan.text;
+            const next = plan.building ? 'repairBuild builds it' : 'repairBuild carries out the repair';
+            return `${warning}${plan.text}\n${next}. repairPlan with part "ground", "place" or "replace" lists the cells.`;
         })
     },
     {
         name: '!repairBuild',
-        description: 'Repair a building to match a template, once the owner agreed to the repairPlan: fills the ground and puts back the missing blocks with what you carry, and says what is still lacking. Call it again to go on.',
+        description: 'Repair a building to match a template, which also builds the template from nothing on a clear site, once the owner agreed to the repairPlan: fills the ground and sets the missing blocks with what you carry, and says what is still lacking. Call it again to go on.',
         params: {
             'name': { type: 'string', description: 'the name of the template' },
-            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild said', domain: [0, 3, '[]'] },
+            'turns': { type: 'int', description: 'quarter turns, 0 to 3, as identifyBuild or findSite said', domain: [0, 3, '[]'] },
             'x': lowest('x'), 'y': lowest('y'), 'z': lowest('z'),
-            'limit': { type: 'int', description: 'the most cells to try in this call', optional: true, default: LIMIT },
+            'limit': { type: 'int', description: 'the most cells to try, to go in small steps; left out it is 40 for a repair, and for a build as many as ten minutes allow', optional: true },
             'replace': { type: 'boolean', description: "true to also change blocks that differ from the template, only on the owner's word", optional: true, default: false },
             'around': around,
             'scaffold': { type: 'boolean', description: 'false to build no temporary pillar for what is out of reach', optional: true, default: true },
         },
-        perform: async function (agent, name, turns, x, y, z, limit = LIMIT, replace = false, around = AROUND, scaffold = true) {
+        perform: async function (agent, name, turns, x, y, z, limit, replace = false, around = AROUND, scaffold = true) {
             try {
                 if (![0, 1, 2, 3].includes(turns)) return `turns is 0, 1, 2 or 3, not ${turns}.`;
                 if (![x, y, z].every(Number.isInteger)) return 'The lowest corner needs whole numbers x, y and z.';
-                if (!Number.isInteger(limit) || limit < 1) return `limit is a whole number from 1, not ${limit}.`;
+                if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) return `limit is a whole number from 1, not ${limit}.`;
                 if (badAround(around)) return badAround(around);
                 const template = loadTemplate(agent.name, name);
                 const { bot } = agent;

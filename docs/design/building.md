@@ -118,6 +118,47 @@ What it does not do:
 - **Signs and the other blocks `placeExact` refuses** ("Not covered" above).
 - **Plants in a hole.** The ground fill digs nothing, so a flower that grew in a crater has to go first.
 
+## Building on a new site
+
+A repair of a place where nothing stands is a build, so there is one set of commands for both. How the model goes about "build me a copy of that over here":
+
+1. A template of the original: one it has, or `!captureTemplate` / `!studyBuild`.
+2. `!findSite(name, turns, radius)` for ground near the bot, or the owner points at a spot. The model tells the owner what is offered; it does not pick for them.
+3. `!repairPlan` with the turns and the lowest corner of the place agreed. The plan says "Building", what it takes, and up front if building is refused there.
+4. `!materialsPlan` with `template` for where the materials come from.
+5. `!repairBuild` until the answer says "The build is complete." It says "Repairing" instead once some of the build stands, which is the same work going on.
+
+**`!findSite`** (`build/site.js`) looks at the ground within `radius` (24, at most 48) around the bot and offers the three best places, no two on the same ground. A place has the footprint and the ring of 1 around it:
+
+- free of built blocks, tree trunks, farmland and crops, water and lava, and all loaded;
+- nearly level: no column more than 2 under or 1 over the common height, and no more blocks to fill and cut than a quarter of the columns;
+- not inside a protected zone that refuses building (a `build` area opens it, and is then named).
+
+Each place comes with its turns, its lowest corner, how far away it is and what it costs: ground to fill (the plan does that), and ground to cut and leaves or plants to clear. `!repairBuild` does not dig those where the template has air, so the answer gives the corners for `!fillBlocks` with `air`.
+
+The lowest corner's height comes from the template's door, whose lower half goes one above the ground: a village house, with its floor in the bottom layer, sits in the ground, and a hut of walls alone sits on it. Without a door, a bottom layer that is more than 80% blocks is taken for a floor.
+
+**Order.** The order made for repairs holds for a whole building, and was not changed: ground, then everything that stands by itself from the bottom up (fences and panes last in their layer), then what hangs or rests on something (doors, beds, torches, carpets), again from the bottom up. So the doorway stays open while walls and roof go up, and what is inside goes in when its wall and floor are there. A cell with nothing to click yet is passed over and tried again at the end of the same call, as long as that sets one more.
+
+**One call.** While less than half of the template stands, `!repairBuild` tries every cell, for at most 10 minutes; otherwise 40. `limit` asks for smaller steps. An interrupt stops it between two cells, as before.
+
+Measured on two village houses placed by the server, captured, and built again in survival on flat grass, calling until nothing was left:
+
+| House | Cells set | Before: calls, minutes | After: calls, minutes |
+| --- | --- | --- | --- |
+| `plains_small_house_7` (7 x 7 x 8, 174 blocks) | all | 5, 1.3 | 1, 1.3 |
+| `plains_medium_house_1` (13 x 8 x 11, 527 blocks) | all | 12, 5.0 | 1, 4.8 |
+
+Every block matched afterwards and no scaffold was left. A call is a turn of the model's, 10 to 25 seconds, on top of the minutes.
+
+Known limits:
+
+- Measured on flat ground, turns 0, with every material carried. A build that needs more than one inventory takes a fetch and another call.
+- Ground that stands above the floor inside the footprint has to be dug first (see `!findSite`); the plan only lists it as natural blocks where it should be empty.
+- After a break in a build that is more than half done, a call is back at 40 cells unless `limit` says more.
+- `!findSite` judges the surface: a cave or a hollow under a thin crust is not seen until the plan fills it or not. It looks 16 blocks above and below the bot.
+- The limits of `placeExact` and of scaffolding hold: signs, banners and the rest of "Not covered" stay out, and a wide high roof may have cells no pillar reaches.
+
 ## Scaffolding
 
 For a cell that no ground the bot can walk to is within reach of, it pillars up on cheap blocks, places from there and takes them down again. The code is `build/scaffold.js`.
