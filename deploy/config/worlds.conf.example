@@ -1,0 +1,5 @@
+# The worlds deploy/world.sh can switch between. In the container this is /etc/mindcraft/worlds.conf, and
+# `deploy/world.sh add NAME ADDRESS:PORT` writes it and lets ViaProxy reach the server.
+# One world a line: NAME ADDRESS:PORT. NAME is the "world" in jarvis.env. ADDRESS is an IPv4 address, not a name.
+test-world 192.0.2.10:25565
+other-world 198.51.100.20:25565

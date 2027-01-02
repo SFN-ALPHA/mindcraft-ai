@@ -221,9 +221,79 @@ signatures". A test server in offline mode never checks signatures, so this show
 So the server runs with `enforce-secure-profile=false`, and `viaproxy.yml` has `chat-signing: false`. With signing on
 in ViaProxy and off on the server, whispers are still refused.
 
+## Switching worlds
+
+`deploy/world.sh`, run on the workstation, moves the bot to another server in one step: it points ViaProxy at it,
+names the world in `jarvis.env` and restarts the services. It connects as `deploy.sh` does and runs
+`world-container.sh` in the container with `sudo`, so the tool itself needs no install. The guard script must be
+there already (`install.sh`).
+
+```sh
+deploy/world.sh list                               # the worlds on file, the current one marked
+deploy/world.sh add WORLD_NAME GAME_HOST:PORT      # GAME_HOST as an IPv4 address
+deploy/world.sh address WORLD_NAME GAME_HOST:PORT  # a world on file has moved
+deploy/world.sh switch WORLD_NAME --dry-run        # what a switch would change
+deploy/world.sh switch WORLD_NAME
+deploy/world.sh remove WORLD_NAME
+```
+
+The worlds file is `/etc/mindcraft/worlds.conf`, one world a line: `NAME ADDRESS:PORT`, as in
+`config/worlds.conf.example`. `#` comments and blank lines are allowed. Start by adding the world the bot is in now,
+under the name `jarvis.env` already has, so that you can come back to it. `PORT` is the one the server really listens
+on: with an address there is no SRV record to say otherwise.
+
+- `add` writes the file and lets ViaProxy reach the server. If chain `from_viaproxy` in
+  `/etc/nftables.d/jarvis-egress.nft` has no line for it, it adds one, checks the whole file with `nft -c`, keeps the
+  old file under a dated name and loads the new one. It is the whole file that is loaded, so any other change in it
+  that was not loaded yet comes into force too. It loads nothing unless the file still jumps to `from_bot` and
+  `from_viaproxy` from the `output` chain and both of those end in an unconditional drop. A second name for an address
+  that is on file gets a warning: each name has its own memory, base book and storage record.
+- `address` changes where a world on file is, with the same checks and firewall step as `add`. Use it when a server
+  moves: a new name would start with empty records. For the world in use, ViaProxy keeps pointing at the old address
+  until `switch WORLD_NAME`. The old firewall rule stays, and the line to delete is printed.
+- `remove` takes the line off the worlds file. It refuses the world in use. It leaves the firewall rule, since another
+  world may share the address, and prints the line to delete.
+- `switch` first checks that the world is on file, that the loaded rules let ViaProxy reach it, that each config file
+  has exactly one place to change and that the new ViaProxy config passes the guard. Then it keeps dated copies,
+  stops the bot, writes `backend.address` and `world`, restarts `viaproxy.service` and starts `jarvis.service`. If
+  ViaProxy does not listen or the bot's service does not stay up, it puts both files back, restarts again and says
+  why. In two cases the bot is then left stopped: it was not running before the switch, or the two files already
+  disagreed (ViaProxy at one world's address, `jarvis.env` naming another). A switch that works starts the bot.
+
+A switch that ends well means that the services are up, not that the bot is in the game: with
+[presence](#online-only-with-the-owner) on it waits for its owner, and a server that is off or has not whitelisted the
+account shows only in `journalctl -u jarvis`. The new server needs the [whitelist](#whitelist) entry and the
+[chat signing](#chat-signing) setting too. If the connection drops during a switch, the run in the container carries
+on to its end: look with `list`.
+
+A known limit: a kill or a container crash between the two file writes leaves a mixed pair, one file for the old world
+and one for the new, and the enabled bot would start on it at boot. `list` shows it. Switch to the world you want, or
+put the copies back.
+
+### Undoing by hand
+
+The copies lie beside the files, named with the date and time: `FILE.STAMP`. Nothing removes them. To put a switch
+back, in the container:
+
+```sh
+sudo systemctl stop jarvis
+sudo cp -p /etc/viaproxy/viaproxy.yml.STAMP /etc/viaproxy/viaproxy.yml
+sudo cp -p /etc/mindcraft/jarvis.env.STAMP /etc/mindcraft/jarvis.env
+sudo systemctl restart viaproxy
+sudo systemctl start jarvis
+```
+
+And the firewall, after an `add`:
+
+```sh
+sudo cp -p /etc/nftables.d/jarvis-egress.nft.STAMP /etc/nftables.d/jarvis-egress.nft
+sudo nft -c -f /etc/nftables.d/jarvis-egress.nft    # must print nothing
+sudo nft -f /etc/nftables.d/jarvis-egress.nft
+```
+
 ## Moving the bot to another world
 
-Three things change, and all three have to agree before the bot is back. In the container:
+What `world.sh add` and `switch` do, by hand, and what each world keeps. Three things change, and all three have to agree before the bot is back. In the container:
 
 ```sh
 sudo systemctl stop jarvis                  # so it is never in the new world under the old world's name
